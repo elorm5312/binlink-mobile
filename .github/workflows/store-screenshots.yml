@@ -84,6 +84,7 @@ jobs:
             shots/android
             debug
           retention-days: 14
+          include-hidden-files: true
 
   ios:
     if: ${{ inputs.platforms != 'android' }}
@@ -153,3 +154,4 @@ jobs:
             shots/ios
             debug
           retention-days: 14
+          include-hidden-files: true

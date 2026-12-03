@@ -15,7 +15,7 @@ run() {
   maestro test ".maestro/$flow.yaml" -e EMAIL="$user" -e PASS="$pass" \
     --debug-output "debug/$flow" || { echo "::warning::$flow flow did not finish"; status=1; }
   echo "::endgroup::"
-  mv ./*.png "$OUT/" 2>/dev/null || true
+  find . "$HOME/.maestro" -type f \( -name "eco_*.png" -o -name "col_*.png" \) -not -path "./shots/*" -exec mv {} "$OUT/" \; 2>/dev/null || true
 }
 
 run household "$DEMO_ECO_USER" "$DEMO_ECO_PASS"

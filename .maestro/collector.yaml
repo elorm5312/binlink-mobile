@@ -20,9 +20,9 @@ appId: com.binlink.collector
     visible: "Collector login"
     timeout: 30000
 - takeScreenshot: col_02_signin
-- tapOn: "collector@example.com"
+- tapOn: "Email"
 - inputText: ${EMAIL}
-- tapOn: "Enter password"
+- tapOn: "Password"
 - inputText: ${PASS}
 - hideKeyboard:
     optional: true

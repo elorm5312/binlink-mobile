@@ -19,9 +19,9 @@ appId: com.binlink.eco
     visible: "Welcome back"
     timeout: 30000
 - takeScreenshot: eco_02_signin
-- tapOn: "name@example.com"
+- tapOn: "Email"
 - inputText: ${EMAIL}
-- tapOn: "Enter password"
+- tapOn: "Password"
 - inputText: ${PASS}
 - hideKeyboard:
     optional: true
