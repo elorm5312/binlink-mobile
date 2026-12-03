@@ -29,7 +29,10 @@ appId: com.binlink.collector
 - tapOn:
     text: "Collector login"
     optional: true
-- tapOn: "SIGN IN"
+- tapOn:
+    text: "Cancel"
+    optional: true
+- tapOn: "SIGN IN\nSIGN IN"
 - extendedWaitUntil:
     visible: "Jobs"
     timeout: 60000

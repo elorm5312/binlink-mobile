@@ -28,7 +28,10 @@ appId: com.binlink.eco
 - tapOn:
     text: "Welcome back"
     optional: true
-- tapOn: "Continue"
+- tapOn:
+    text: "Cancel"
+    optional: true
+- tapOn: "Continue\nContinue"
 - extendedWaitUntil:
     visible: "Ready to book.*"
     timeout: 60000
