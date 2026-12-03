@@ -1,0 +1,67 @@
+# Store screenshots for BinLink Collector. Run by .github/workflows/store-screenshots.yml
+# with -e EMAIL=... -e PASS=... (the Play/App review account).
+# Never taps "Go online": the emulator sits in Accra and real households could book it.
+appId: com.binlink.collector
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: allow
+- extendedWaitUntil:
+    visible: "Skip|Collector login"
+    timeout: 60000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: col_01_onboarding
+- tapOn:
+    text: "Skip"
+    optional: true
+- extendedWaitUntil:
+    visible: "Collector login"
+    timeout: 30000
+- takeScreenshot: col_02_signin
+- tapOn: "collector@example.com"
+- inputText: ${EMAIL}
+- tapOn: "Enter password"
+- inputText: ${PASS}
+- hideKeyboard:
+    optional: true
+- tapOn:
+    text: "Collector login"
+    optional: true
+- tapOn: "SIGN IN"
+- extendedWaitUntil:
+    visible: "Jobs"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: "Save and continue"
+    commands:
+      - takeScreenshot: col_debug_profile_sheet
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: col_03_map
+- tapOn:
+    text: "Jobs"
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: col_04_jobs
+- tapOn:
+    text: "Wallet"
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: col_05_wallet
+- tapOn:
+    text: "Alerts"
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: col_06_alerts
+- tapOn:
+    text: "Profile"
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: col_07_profile
