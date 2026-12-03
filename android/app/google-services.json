@@ -30,6 +30,14 @@
           }
         },
         {
+          "client_id": "781294511680-of007b5bdg8aj4g1tbdp6k6e8s37l5gj.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.binlink.collector",
+            "certificate_hash": "3a75538a6dd24a0d1a2cecf28a708189300fc2cd"
+          }
+        },
+        {
           "client_id": "781294511680-pakpmjkk2rbae56o1v77a7ni06i6f3mm.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
@@ -53,6 +61,13 @@
             {
               "client_id": "781294511680-si9b7g4ev1lh2re4psqvij7tr92c4qao.apps.googleusercontent.com",
               "client_type": 3
+            },
+            {
+              "client_id": "781294511680-2937hgimu0d47hg4j54fk3khi0rqhbma.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.binlink.collector"
+              }
             }
           ]
         }
@@ -91,6 +106,14 @@
           }
         },
         {
+          "client_id": "781294511680-v58e2bhsi34mnr5at82tbiernon5j66h.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.binlink.eco",
+            "certificate_hash": "3a75538a6dd24a0d1a2cecf28a708189300fc2cd"
+          }
+        },
+        {
           "client_id": "781294511680-si9b7g4ev1lh2re4psqvij7tr92c4qao.apps.googleusercontent.com",
           "client_type": 3
         }
@@ -106,6 +129,13 @@
             {
               "client_id": "781294511680-si9b7g4ev1lh2re4psqvij7tr92c4qao.apps.googleusercontent.com",
               "client_type": 3
+            },
+            {
+              "client_id": "781294511680-2937hgimu0d47hg4j54fk3khi0rqhbma.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.binlink.collector"
+              }
             }
           ]
         }
