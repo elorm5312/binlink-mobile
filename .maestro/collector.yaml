@@ -34,13 +34,33 @@ appId: com.binlink.collector
     optional: true
 - tapOn: "SIGN IN\nSIGN IN"
 - extendedWaitUntil:
-    visible: "Jobs"
+    visible: "Jobs|Save and continue"
     timeout: 60000
+# A new collector account must enter its document expiry dates before it can use
+# the app. Fill them once (each picker defaults to six months ahead) so the review
+# account stays usable for Play and App Store reviewers too.
 - runFlow:
     when:
       visible: "Save and continue"
     commands:
-      - takeScreenshot: col_debug_profile_sheet
+      - scrollUntilVisible:
+          element: ".*roadworthy expiry.*"
+      - tapOn: ".*roadworthy expiry.*"
+      - tapOn: "OK"
+      - scrollUntilVisible:
+          element: ".*Insurance expiry.*"
+      - tapOn: ".*Insurance expiry.*"
+      - tapOn: "OK"
+      - scrollUntilVisible:
+          element: ".*licence expiry.*"
+      - tapOn: ".*licence expiry.*"
+      - tapOn: "OK"
+      - scrollUntilVisible:
+          element: "Save and continue"
+      - tapOn: "Save and continue"
+      - extendedWaitUntil:
+          visible: "Jobs"
+          timeout: 30000
 - waitForAnimationToEnd:
     timeout: 10000
 - takeScreenshot: col_03_map
