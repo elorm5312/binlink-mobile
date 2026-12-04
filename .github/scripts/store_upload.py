@@ -32,7 +32,13 @@ def req(method, url, token, body=None, ctype="application/json", raw=None):
 
 
 def shots(folder, prefix):
-    return sorted(f for f in glob.glob(os.path.join(folder, prefix + "_0*.png")))
+    out, seen = [], set()
+    for f in sorted(glob.glob(os.path.join(folder, prefix + "_0*.png"))):
+        h = hashlib.md5(open(f, "rb").read()).hexdigest()
+        if h not in seen:  # a skipped step can leave two identical images
+            seen.add(h)
+            out.append(f)
+    return out
 
 
 def play(keyfile, folder):
