@@ -34,7 +34,7 @@ appId: com.binlink.collector
     optional: true
 - tapOn: "SIGN IN\nSIGN IN"
 - extendedWaitUntil:
-    visible: "Jobs|Save and continue"
+    visible: "Jobs\nJobs|Save and continue"
     timeout: 60000
 # A new collector account must enter its document expiry dates before it can use
 # the app. Fill them once (each picker defaults to six months ahead) so the review
@@ -59,31 +59,31 @@ appId: com.binlink.collector
           element: "Save and continue"
       - tapOn: "Save and continue"
       - extendedWaitUntil:
-          visible: "Jobs"
+          visible: "Jobs\nJobs"
           timeout: 30000
 - waitForAnimationToEnd:
     timeout: 10000
 - takeScreenshot: col_03_map
 - tapOn:
-    text: "Jobs"
+    text: "Jobs\nJobs"
     optional: true
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: col_04_jobs
 - tapOn:
-    text: "Wallet"
+    text: "Wallet\nWallet"
     optional: true
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: col_05_wallet
 - tapOn:
-    text: "Alerts"
+    text: "Alerts\nAlerts"
     optional: true
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: col_06_alerts
 - tapOn:
-    text: "Profile"
+    text: "Profile\nProfile"
     optional: true
 - waitForAnimationToEnd:
     timeout: 5000
