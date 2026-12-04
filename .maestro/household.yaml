@@ -26,8 +26,6 @@ appId: com.binlink.eco
 # iOS keeps the keyboard up over the button: the keyboard's done key on the
 # password field closes it (and may already submit, so the tap below is optional).
 - pressKey: Enter
-- hideKeyboard:
-    optional: true
 - tapOn:
     text: "Cancel"
     optional: true
@@ -59,7 +57,12 @@ appId: com.binlink.eco
     when:
       visible: "What type of waste.*"
     commands:
-      - back
+      # the booking screen closes with the X at the top left (no back on iOS)
+      - tapOn:
+          point: "5%,10%"
+      - tapOn:
+          text: "Discard.*|Leave.*|Exit.*|Yes.*"
+          optional: true
 - extendedWaitUntil:
     visible: "Ready to book.*"
     timeout: 15000
