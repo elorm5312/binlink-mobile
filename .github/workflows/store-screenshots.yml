@@ -11,9 +11,14 @@ on:
         type: choice
         options: [both, android, ios]
         default: both
+      upload_from_run:
+        description: 'Instead of making screenshots, upload the ones from this earlier run ID to Google Play and the App Store'
+        type: string
+        default: ''
 
 permissions:
   contents: read
+  actions: read
 
 env:
   DEMO_ECO_USER: ${{ secrets.DEMO_ECO_USER }}
@@ -23,7 +28,7 @@ env:
 
 jobs:
   android:
-    if: ${{ inputs.platforms != 'ios' }}
+    if: ${{ inputs.upload_from_run == '' && inputs.platforms != 'ios' }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -87,7 +92,7 @@ jobs:
           include-hidden-files: true
 
   ios:
-    if: ${{ inputs.platforms != 'android' }}
+    if: ${{ inputs.upload_from_run == '' && inputs.platforms != 'android' }}
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -155,3 +160,33 @@ jobs:
             debug
           retention-days: 14
           include-hidden-files: true
+
+  # Puts an earlier run's PNGs on both stores (replaces phone screenshots).
+  # Play: a committed listing change, Apple: the version being prepared. Never submits.
+  upload:
+    if: ${{ inputs.upload_from_run != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.upload_from_run }}
+          github-token: ${{ github.token }}
+          path: art
+      - run: python3 -m venv /tmp/v && /tmp/v/bin/pip install -q pyjwt cryptography
+      - name: Google Play
+        if: ${{ inputs.platforms != 'ios' }}
+        env:
+          PLAY_KEY: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          printf '%s' "$PLAY_KEY" > /tmp/key.json
+          /tmp/v/bin/python .github/scripts/store_upload.py play /tmp/key.json art/screenshots-android/shots/android
+          rm -f /tmp/key.json
+      - name: App Store
+        if: ${{ always() && inputs.platforms != 'android' }}
+        env:
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: /tmp/v/bin/python .github/scripts/store_upload.py apple art/screenshots-ios/shots/ios
