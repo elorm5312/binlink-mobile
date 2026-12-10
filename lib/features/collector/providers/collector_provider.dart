@@ -294,7 +294,12 @@ class CollectorProvider extends ChangeNotifier {
         BackgroundLocationService.start();
         notifyListeners();
       } else if (!serverOnline && _isOnline) {
+        // Offline on the server (auto-offline, admin): stop tracking here too.
         _isOnline = false;
+        SocketService.goOffline();
+        _stopLocationBroadcast();
+        BackgroundLocationService.stop();
+        _pendingRequests.clear();
         notifyListeners();
       }
     } catch (_) {}
@@ -351,7 +356,7 @@ class CollectorProvider extends ChangeNotifier {
   void _startLocationBroadcast() {
     _locationSub?.cancel();
     DateTime lastUiNotify = DateTime.fromMillisecondsSinceEpoch(0);
-    _locationSub = LocationService.getPositionStream(background: true)
+    _locationSub = LocationService.getPositionStream()
         .listen((pos) async {
       _currentLat = pos.latitude;
       _currentLng = pos.longitude;
