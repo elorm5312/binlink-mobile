@@ -109,7 +109,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
       );
     }
 
-    // NONE or REJECTED â†’ show the upload form.
+    // NONE or REJECTED → show the upload form.
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (status == 'REJECTED')
         Container(
