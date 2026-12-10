@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
@@ -98,11 +99,19 @@ class _CollectorAssistantScreenState extends State<CollectorAssistantScreen> {
           "price was negotiated, you'll enter the agreed amount before finishing.";
     }
     if (has(['pay', 'payout', 'withdraw', 'money', 'earning', 'cash out', 'momo'])) {
+      if (Platform.isIOS) {
+        return "Your earnings show on the Wallet tab. Payouts are handled by the BinLink team, "
+            "not in the app. Contact BinLink support about a payout.";
+      }
       return "Your earnings show on the Wallet tab. Tap Withdraw, enter your MoMo number and "
           "amount, and request a payout. Completed-job earnings move from Pending to Available "
           "after settlement.";
     }
     if (has(['verif', 'kyc', 'document', 'approve', 'ghana card', 'license'])) {
+      if (Platform.isIOS) {
+        return "The BinLink team verifies every collector in person. Contact BinLink support to "
+            "arrange it. You can't go online until you're verified.";
+      }
       return "To get verified, open Verification and upload your Ghana Card, driver's license and "
           "a vehicle photo. Approval is usually quick — you'll get a notification. You can't go "
           "online until you're verified.";

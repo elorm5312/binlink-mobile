@@ -109,6 +109,20 @@ class _VerificationScreenState extends State<VerificationScreen> {
       );
     }
 
+    // App Store guideline 5.1.1(ix): an individual developer account may not
+    // collect government ID in the app, so on iOS collectors are verified in
+    // person by the BinLink team instead of uploading documents.
+    if (Platform.isIOS) {
+      return _StatusCard(
+        icon: PhosphorIcons.identificationCard(PhosphorIconsStyle.fill),
+        color: CollectorColors.warning,
+        title: 'Verification in person',
+        body: 'The BinLink team verifies every collector in person before their first pickup. '
+            'Contact BinLink support to arrange your verification. Once you are approved, '
+            'come back and tap GO to start receiving pickups.',
+      );
+    }
+
     // NONE or REJECTED → show the upload form.
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (status == 'REJECTED')
