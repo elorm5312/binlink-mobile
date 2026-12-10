@@ -51,8 +51,9 @@ class LocationService {
       TargetPlatform.iOS || TargetPlatform.macOS => AppleSettings(
           accuracy: LocationAccuracy.high,
           distanceFilter: 10,
-          pauseLocationUpdatesAutomatically: false,
-          showBackgroundLocationIndicator: true,
+          pauseLocationUpdatesAutomatically: true,
+          allowBackgroundLocationUpdates: false,
+          showBackgroundLocationIndicator: false,
         ),
       _ => const LocationSettings(
           accuracy: LocationAccuracy.high,

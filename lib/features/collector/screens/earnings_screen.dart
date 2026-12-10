@@ -48,7 +48,9 @@ class _EarningsScreenState extends State<EarningsScreen> {
                 Text(Fmt.currency(p.walletAvailable), style: CollectorType.hero.copyWith(color: CollectorColors.dark)),
                 Text('Available balance', style: CollectorType.caption.copyWith(color: CollectorColors.dark.withAlpha(170))),
                 const SizedBox(height: 18),
-                CButton(label: 'WITHDRAW', icon: 'withdrawal', secondary: true, onPressed: p.walletAvailable > 0 ? () => _withdraw(context, p) : null),
+                CButton(label: 'WITHDRAW', icon: 'withdrawal', secondary: true, onPressed: () => p.walletAvailable > 0
+                    ? _withdraw(context, p)
+                    : ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('You have no funds to withdraw yet. Earnings from completed pickups will appear here.')))),
               ]),
             ),
             const SizedBox(height: 16),
