@@ -1,0 +1,27 @@
+name: Checks (analyze + tests)
+
+on:
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.1'
+          channel: stable
+          cache: true
+      - name: Placeholder .env (tests never call the real servers)
+        run: cp .env.example .env
+      - run: flutter pub get --suppress-analytics
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos lib test
+      - name: Tests
+        run: flutter test --reporter expanded
