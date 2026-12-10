@@ -17,8 +17,11 @@ class Env {
 
   /// OSRM self-hosted instance URL. Defaults to the public demo server.
   /// Set OSRM_BASE_URL in .env to override (recommended for production).
+  // Always https: iOS blocks plain http (App Transport Security), so an
+  // http:// value in .env made routes silently fail on iPhones.
   static String get osrmBaseUrl =>
-      dotenv.env['OSRM_BASE_URL'] ?? 'http://router.project-osrm.org';
+      (dotenv.env['OSRM_BASE_URL'] ?? 'https://router.project-osrm.org')
+          .replaceFirst(RegExp(r'^http://'), 'https://');
 
   static String get supabaseUrl =>
       dotenv.env['SUPABASE_URL'] ?? 'https://bvrzsssclvkqzqqffxda.supabase.co';
