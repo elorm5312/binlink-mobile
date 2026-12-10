@@ -110,10 +110,26 @@ class AuthProvider extends ChangeNotifier {
   }) async {
     _setLoading(true);
     try {
-      final cred = await _firebaseAuth.createUserWithEmailAndPassword(
-        email: email,
-        password: password,
-      );
+      UserCredential cred;
+      try {
+        cred = await _firebaseAuth.createUserWithEmailAndPassword(
+          email: email,
+          password: password,
+        );
+      } on FirebaseAuthException catch (e) {
+        // A sign-up that failed half way (sign-in created, our server not
+        // reached) leaves the email taken. If the password matches, finish
+        // that sign-up instead of telling the person the account exists.
+        if (e.code != 'email-already-in-use') rethrow;
+        try {
+          cred = await _firebaseAuth.signInWithEmailAndPassword(
+            email: email,
+            password: password,
+          );
+        } on FirebaseAuthException {
+          throw e; // a different password: the email really is someone's
+        }
+      }
       await cred.user!.updateDisplayName(fullName);
       final idToken = await cred.user!.getIdToken();
       // Pass the password so the backend stores a passwordHash — this lets the
