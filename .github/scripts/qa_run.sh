@@ -5,6 +5,8 @@ APP="$1"; export PATH="$HOME/.maestro/bin:$PATH"; mkdir -p qa
 if [ "$APP" = eco ]; then PKG=com.binlink.eco; U="$DEMO_ECO_USER"; P="$DEMO_ECO_PASS"
 else PKG=com.binlink.collector; U="$DEMO_COLLECTOR_USER"; P="$DEMO_COLLECTOR_PASS"; fi
 adb install -r app.apk
+# let the launcher finish starting so it does not freeze mid-test
+sleep 45; adb shell input keyevent KEYCODE_HOME; sleep 5
 adb emu geo fix -0.1870 5.6037
 adb shell settings put global window_animation_scale 0
 for i in 1 2 3; do

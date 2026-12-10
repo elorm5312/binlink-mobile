@@ -120,7 +120,22 @@ def tap_step(step):
     return False
 
 
+def dismiss_system_dialogs():
+    """Close Android's own "X isn't responding" pop-ups (slow CI emulators)."""
+    for _ in range(3):
+        r = dump()
+        if r is None or not any("isn't responding" in desc(n) for n in r.iter()):
+            return
+        for n in r.iter():
+            if desc(n) == "Wait":
+                b = list(map(int, re.findall(r"\d+", n.get("bounds"))))
+                adb("shell", "input", "tap", str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2))
+                time.sleep(3)
+                break
+
+
 def home():
+    dismiss_system_dialogs()
     adb("shell", "am", "force-stop", PKG)
     adb("shell", "am", "start", "-n", f"{PKG}/{ACT}")
     for _ in range(20):
@@ -170,6 +185,7 @@ def explore(path, depth):
             continue
         if idx and not goto(path):
             break
+        dismiss_system_dialogs()
         adb("logcat", "-c")
         adb("shell", "input", "tap", str(it["x"]), str(it["y"]))
         time.sleep(4)
