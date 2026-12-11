@@ -77,7 +77,7 @@ class CollectorMapTab extends StatelessWidget {
             ]),
           ),
         ),
-        // Truck-full dumpsite routing banner â€” above the GO button
+        // Truck-full dumpsite routing banner — above the GO button
         if (provider.isCapacityWarning)
           Positioned(
             left: 16,
@@ -197,7 +197,7 @@ Future<void> _confirmOffload(BuildContext context, CollectorProvider provider) a
   final ok = await provider.dumpLoad(facilityId: dumpsite?['id'] as String?);
   messenger.showSnackBar(SnackBar(
     backgroundColor: ok ? CollectorColors.green : CollectorColors.red,
-    content: Text(ok ? 'Load cleared â€” back to receiving jobs.' : 'Could not update. Try again.'),
+    content: Text(ok ? 'Load cleared — back to receiving jobs.' : 'Could not update. Try again.'),
   ));
 }
 
@@ -235,7 +235,7 @@ class _DumpsiteBanner extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Truck $loadPercent% full', style: CollectorType.title),
-            Text(distance != null ? '$name Â· ${distance.toStringAsFixed(1)} km away' : name,
+            Text(distance != null ? '$name · ${distance.toStringAsFixed(1)} km away' : name,
                 maxLines: 1, overflow: TextOverflow.ellipsis, style: CollectorType.caption),
           ])),
         ]),
@@ -333,7 +333,7 @@ class _ActiveJobBar extends StatelessWidget {
   }
 }
 
-// â”€â”€ Clean online/offline status bar (replaces the old floating GO circle) â”€â”€â”€â”€â”€
+// ── Clean online/offline status bar (replaces the old floating GO circle) ─────
 class _OnlineBar extends StatelessWidget {
   const _OnlineBar({required this.verified, required this.isOnline, required this.onTap, this.locating = false});
   final bool verified;

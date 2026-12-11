@@ -23,15 +23,15 @@ appId: com.binlink.eco
 - inputText: ${EMAIL}
 - tapOn: "Password"
 - inputText: ${PASS}
-- hideKeyboard:
-    optional: true
-- tapOn:
-    text: "Welcome back"
-    optional: true
+# iOS keeps the keyboard up over the button: the keyboard's done key on the
+# password field closes it (and may already submit, so the tap below is optional).
+- pressKey: Enter
 - tapOn:
     text: "Cancel"
     optional: true
-- tapOn: "Continue\nContinue"
+- tapOn:
+    text: "Continue\nContinue"
+    optional: true
 - extendedWaitUntil:
     visible: "Ready to book.*"
     timeout: 60000
@@ -44,7 +44,7 @@ appId: com.binlink.eco
     timeout: 10000
 - takeScreenshot: eco_03_home
 - tapOn:
-    text: "Request Now"
+    text: "Request Now.*"
     optional: true
 - extendedWaitUntil:
     visible: "What type of waste.*"
@@ -53,25 +53,34 @@ appId: com.binlink.eco
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: eco_04_book
-- back
+- runFlow:
+    when:
+      visible: "What type of waste.*"
+    commands:
+      # the booking screen closes with the X at the top left (no back on iOS)
+      - tapOn:
+          point: "5%,10%"
+      - tapOn:
+          text: "Discard.*|Leave.*|Exit.*|Yes.*"
+          optional: true
 - extendedWaitUntil:
     visible: "Ready to book.*"
     timeout: 15000
     optional: true
 - tapOn:
-    text: "Wallet"
+    text: "Wallet\nWallet"
     optional: true
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: eco_05_wallet
 - tapOn:
-    text: "Pickups"
+    text: "Pickups\nPickups"
     optional: true
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: eco_06_pickups
 - tapOn:
-    text: "Profile"
+    text: "Profile\nProfile"
     optional: true
 - waitForAnimationToEnd:
     timeout: 5000

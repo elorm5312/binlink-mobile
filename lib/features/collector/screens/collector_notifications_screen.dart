@@ -979,7 +979,7 @@ class _CollectorSettingsScreenState extends State<CollectorSettingsScreen> {
       await themeProvider.setThemeMode(_themeMode);
       if (!mounted) return;
       if (themeChanged) {
-        // Screens already on the stack were painted with the old palette â€”
+        // Screens already on the stack were painted with the old palette —
         // rebuild the app from the map so the new theme applies everywhere.
         Navigator.of(context).pushNamedAndRemoveUntil('/collector', (r) => false);
         return;
@@ -1027,8 +1027,8 @@ class _CollectorSettingsScreenState extends State<CollectorSettingsScreen> {
                 enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide(color: CollectorColors.line)),
               ),
               items: const [
-                DropdownMenuItem(value: ThemeMode.dark, child: Text('Dark â€” green on black')),
-                DropdownMenuItem(value: ThemeMode.light, child: Text('Light â€” green on white')),
+                DropdownMenuItem(value: ThemeMode.dark, child: Text('Dark — green on black')),
+                DropdownMenuItem(value: ThemeMode.light, child: Text('Light — green on white')),
                 DropdownMenuItem(value: ThemeMode.system, child: Text('System')),
               ],
               onChanged: (value) {
@@ -1047,7 +1047,7 @@ class _CollectorSettingsScreenState extends State<CollectorSettingsScreen> {
               ),
               items: const [
                 DropdownMenuItem(value: 'English', child: Text('English')),
-                DropdownMenuItem(value: 'FranÃ§ais', child: Text('FranÃ§ais')),
+                DropdownMenuItem(value: 'Français', child: Text('Français')),
               ],
               onChanged: (value) {
                 if (value != null) setState(() => _language = value);

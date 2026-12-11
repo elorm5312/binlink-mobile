@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -38,7 +39,7 @@ class _EarningsScreenState extends State<EarningsScreen> {
           children: [
             Text('Wallet', style: CollectorType.hero),
             const SizedBox(height: 8),
-            Text('Withdrawals, bonuses, fuel cost, commission, distance, and transaction history.', style: CollectorType.body.copyWith(color: const Color(0xFFC8D0DA))),
+            Text(Platform.isIOS ? 'Your earnings, bonuses and pickup history. Payouts are handled by the BinLink team, not in the app.' : 'Withdrawals, bonuses, fuel cost, commission, distance, and transaction history.', style: CollectorType.body.copyWith(color: const Color(0xFFC8D0DA))),
             const SizedBox(height: 20),
             Container(
               padding: const EdgeInsets.all(22),
@@ -47,15 +48,19 @@ class _EarningsScreenState extends State<EarningsScreen> {
                 CollectorAssets.wallet.endsWith('.svg') ? SvgPicture.asset(CollectorAssets.wallet, height: 110) : Image.asset(CollectorAssets.wallet, height: 110, fit: BoxFit.contain),
                 Text(Fmt.currency(p.walletAvailable), style: CollectorType.hero.copyWith(color: CollectorColors.dark)),
                 Text('Available balance', style: CollectorType.caption.copyWith(color: CollectorColors.dark.withAlpha(170))),
-                const SizedBox(height: 18),
-                CButton(label: 'WITHDRAW', icon: 'withdrawal', secondary: true, onPressed: p.walletAvailable > 0 ? () => _withdraw(context, p) : null),
+                // iOS: no in-app withdrawals (App Store guideline 5.1.1(ix));
+                // payouts are made by the BinLink team.
+                if (!Platform.isIOS) const SizedBox(height: 18),
+                if (!Platform.isIOS) CButton(label: 'WITHDRAW', icon: 'withdrawal', secondary: true, onPressed: () => p.walletAvailable > 0
+                    ? _withdraw(context, p)
+                    : ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('You have no funds to withdraw yet. Earnings from completed pickups will appear here.')))),
               ]),
             ),
             const SizedBox(height: 16),
             Row(children: [
               Expanded(child: _Stat(asset: CollectorAssets.earningsBonus, label: 'Bonus', value: Fmt.currency(p.walletPending))),
               const SizedBox(width: 12),
-              Expanded(child: _Stat(asset: CollectorAssets.earningsHistory, label: 'Withdrawn', value: Fmt.currency(p.walletWithdrawn))),
+              Expanded(child: _Stat(asset: CollectorAssets.earningsHistory, label: Platform.isIOS ? 'Paid out' : 'Withdrawn', value: Fmt.currency(p.walletWithdrawn))),
             ]),
             const SizedBox(height: 18),
             Text('Transactions', style: CollectorType.section),

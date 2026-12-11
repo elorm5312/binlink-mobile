@@ -1,7 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Collector GPS keeps streaming while a pickup is active and the app is minimised -->
-    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- GPS keeps streaming while the collector is online and the app is minimised.
+         The location foreground service starts when the collector taps "Go online"
+         (app open), so while-in-use permission is enough: no background location. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
 

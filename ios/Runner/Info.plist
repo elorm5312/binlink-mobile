@@ -46,21 +46,17 @@
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>BinLink uses your location to match you with nearby collectors and show live pickup tracking.</string>
-	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>BinLink needs background location so collectors can share their live location during active pickups.</string>
+	<string>BinLink uses your location while you use the app to set your pickup address, match you with nearby collectors and show live pickup tracking. For example, your location fills in where the collector should come.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>BinLink uses the microphone for in-app voice calls between you and your collector or customer.</string>
+	<string>BinLink uses the microphone only during in-app voice calls you start or answer, for example to talk to your collector about a pickup.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>BinLink uses the camera to photograph waste pickups as proof of collection.</string>
+	<string>BinLink uses the camera when you choose to take a photo, for example of your waste bags or as proof that a pickup was collected.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>BinLink lets you attach photos from your library to pickups and your profile.</string>
+	<string>BinLink lets you choose photos from your library, for example to add a profile picture or attach a photo to a pickup.</string>
 	<key>UIBackgroundModes</key>
 	<array>
-		<string>location</string>
 		<string>fetch</string>
 		<string>remote-notification</string>
-		<string>audio</string>
 	</array>
 	<key>CFBundleURLTypes</key>
 	<array>

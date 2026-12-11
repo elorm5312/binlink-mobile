@@ -1,0 +1,26 @@
+# QA: sign BinLink Collector in with the review account and stop on the map.
+appId: com.binlink.collector
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: allow
+- extendedWaitUntil:
+    visible: "Skip|Collector login"
+    timeout: 90000
+- tapOn:
+    text: "Skip"
+    optional: true
+- extendedWaitUntil:
+    visible: "Collector login"
+    timeout: 30000
+- tapOn: "Email"
+- inputText: ${EMAIL}
+- tapOn: "Password"
+- inputText: ${PASS}
+- hideKeyboard:
+    optional: true
+- tapOn: "SIGN IN\nSIGN IN"
+- extendedWaitUntil:
+    visible: "Jobs\nJobs"
+    timeout: 90000

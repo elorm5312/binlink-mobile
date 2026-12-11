@@ -212,6 +212,10 @@ class AppStringsProvider extends ChangeNotifier {
   }
 
   void _setLang(String lang, {bool notify = true}) {
+    // Older collector builds saved a garbled "Français"; anything else unknown
+    // falls back to English so the language menu always has a matching item.
+    if (lang.startsWith('Fran')) lang = 'Français';
+    if (lang != 'Français') lang = 'English';
     _langCode = lang;
     _strings = AppStrings(isFrench: lang == 'Français');
     if (notify) notifyListeners();

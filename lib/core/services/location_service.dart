@@ -35,28 +35,25 @@ class LocationService {
     }
   }
 
-  /// [background] starts an Android location foreground service, which only
-  /// the collector flavor declares in its manifest.
-  static Stream<Position> getPositionStream({bool background = false}) {
+  /// One stream is shared by every caller (geolocator_android hands back the
+  /// stream that is already open, with the settings of whoever opened it), so
+  /// it must not start its own foreground service: the map screen would keep
+  /// that service alive after the collector goes offline. While online, the
+  /// collector's foreground service (BackgroundLocationService) keeps the app
+  /// running instead, and it stops when they go offline.
+  static Stream<Position> getPositionStream() {
     final settings = switch (defaultTargetPlatform) {
       TargetPlatform.android => AndroidSettings(
           accuracy: LocationAccuracy.high,
           distanceFilter: 10,
           intervalDuration: const Duration(seconds: 30),
-          foregroundNotificationConfig: background
-              ? const ForegroundNotificationConfig(
-                  notificationTitle: 'BinLink Collector tracking active',
-                  notificationText:
-                      'Live route tracking is running in the background.',
-                  enableWakeLock: true,
-                )
-              : null,
         ),
       TargetPlatform.iOS || TargetPlatform.macOS => AppleSettings(
           accuracy: LocationAccuracy.high,
           distanceFilter: 10,
-          pauseLocationUpdatesAutomatically: false,
-          showBackgroundLocationIndicator: true,
+          pauseLocationUpdatesAutomatically: true,
+          allowBackgroundLocationUpdates: false,
+          showBackgroundLocationIndicator: false,
         ),
       _ => const LocationSettings(
           accuracy: LocationAccuracy.high,

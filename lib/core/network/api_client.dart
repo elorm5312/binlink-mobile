@@ -23,9 +23,11 @@ class ApiClient {
   // Default timeouts tuned for Ghana 3G: fast connect, generous receive
   // 20s: TLS to the EU-hosted backend over congested 3G regularly exceeds 10s,
   // which surfaced as "Something went wrong" on login for real users.
-  static const _connectTimeout = Duration(seconds: 20);
+  // 60s: the server can take ~30s to wake from idle; a shorter timeout showed
+  // an error on the first sign-in (App Review 2.1).
+  static const _connectTimeout = Duration(seconds: 60);
   static const _receiveTimeout =
-      Duration(seconds: 30); // longer for list endpoints on slow networks
+      Duration(seconds: 60); // longer for list endpoints on slow networks
 
   static Dio _build() {
     final dio = Dio(BaseOptions(
