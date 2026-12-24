@@ -40,7 +40,7 @@ class _RefreshActionState extends State<RefreshAction> {
       ?..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
         content: Text(ok ? 'Up to date' : 'Could not refresh. Check your internet and try again.'),
-        duration: Duration(seconds: ok ? 1 : 3),
+        duration: Duration(seconds: ok ? 2 : 4),
       ));
   }
 

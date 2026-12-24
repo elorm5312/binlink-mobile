@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
@@ -688,6 +689,12 @@ class _SavedAddressesScreenState extends State<SavedAddressesScreen> {
   }
 }
 
+/// e.g. "Fri 1 Jan, 8:00 AM" (Ghana is on GMT all year).
+String _pickupDate(String iso) {
+  final d = DateTime.tryParse(iso);
+  return d == null ? 'date unavailable' : DateFormat('EEE d MMM, h:mm a').format(d.toUtc());
+}
+
 class SubscriptionsScreen extends StatefulWidget {
   const SubscriptionsScreen({super.key});
   @override
@@ -845,7 +852,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                     Text(
                       (s['nextPickupDate'] as String?) == null
                           ? 'Next collection date unavailable'
-                          : 'Next collection ${Fmt.relativeTime(DateTime.tryParse(s['nextPickupDate'] as String) ?? DateTime.now())}',
+                          : 'Next collection ${_pickupDate(s['nextPickupDate'] as String)}',
                       style: HouseholdType.caption,
                     ),
                     const SizedBox(height: 12),
