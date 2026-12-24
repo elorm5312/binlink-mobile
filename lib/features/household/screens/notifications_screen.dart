@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../shared/components/refresh_action.dart';
 import '../../../core/design_system/household_design_system.dart';
 import '../../../core/design_system/theme_provider.dart';
 import '../../../core/l10n/strings.dart';
@@ -68,6 +70,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           children: [
             Row(children: [
               Expanded(child: Text('Notifications', style: HouseholdType.hero)),
+              RefreshAction(onRefresh: hp.refreshAll, color: HouseholdColors.primary),
               if (hp.unreadNotifications > 0)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -686,6 +689,12 @@ class _SavedAddressesScreenState extends State<SavedAddressesScreen> {
   }
 }
 
+/// e.g. "Fri 1 Jan, 8:00 AM" (Ghana is on GMT all year).
+String _pickupDate(String iso) {
+  final d = DateTime.tryParse(iso);
+  return d == null ? 'date unavailable' : DateFormat('EEE d MMM, h:mm a').format(d.toUtc());
+}
+
 class SubscriptionsScreen extends StatefulWidget {
   const SubscriptionsScreen({super.key});
   @override
@@ -814,7 +823,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
             DropdownButtonFormField<int>(
               initialValue: _pickupDay,
               decoration: _inputDecoration('Pickup day'),
-              items: const [1, 2, 3, 4, 5, 6, 7].map((d) => DropdownMenuItem(value: d, child: Text('Day $d'))).toList(),
+              items: const [1, 2, 3, 4, 5, 6, 7].map((d) => DropdownMenuItem(value: d, child: Text(const ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][d - 1]))).toList(),
               onChanged: (v) => setState(() => _pickupDay = v),
             ),
           ]),
@@ -843,7 +852,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                     Text(
                       (s['nextPickupDate'] as String?) == null
                           ? 'Next collection date unavailable'
-                          : 'Next collection ${Fmt.relativeTime(DateTime.tryParse(s['nextPickupDate'] as String) ?? DateTime.now())}',
+                          : 'Next collection ${_pickupDate(s['nextPickupDate'] as String)}',
                       style: HouseholdType.caption,
                     ),
                     const SizedBox(height: 12),

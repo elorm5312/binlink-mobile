@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import '../../../core/design_system/collector_design_system.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../../shared/components/binlink_avatar.dart';
+import '../../../shared/components/refresh_action.dart';
+import '../providers/collector_provider.dart';
 
 class CollectorProfileTab extends StatelessWidget {
   const CollectorProfileTab({super.key});
@@ -12,11 +14,21 @@ class CollectorProfileTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final user = auth.user;
+    final provider = context.read<CollectorProvider>();
     return SafeArea(
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 116),
         children: [
-          Text('Profile', style: CollectorType.hero),
+          Row(children: [
+            Expanded(child: Text('Profile', style: CollectorType.hero)),
+            RefreshAction(
+              color: CollectorColors.green,
+              onRefresh: () async {
+                await auth.refreshProfile();
+                return provider.refreshAll();
+              },
+            ),
+          ]),
           const SizedBox(height: 18),
           CPanel(
             child: Row(children: [

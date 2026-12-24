@@ -197,6 +197,19 @@ class SocketService {
     }
   }
 
+  /// Used by the refresh button: drops the connection and opens a new one, for
+  /// when the phone still believes a dead connection is alive. Rooms and the
+  /// online state are restored on connect.
+  static Future<void> reconnect() async {
+    final socket = _socket;
+    if (socket != null) {
+      try {
+        socket.disconnect();
+      } catch (_) {}
+    }
+    await ensureConnected();
+  }
+
   // ── Booking room ──────────────────────────────────────────────────────────
   static void joinBookingRoom(String bookingId, [Function(dynamic)? ack]) {
     _bookingRooms.add(bookingId);

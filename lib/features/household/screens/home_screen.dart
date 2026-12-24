@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/design_system/household_design_system.dart';
 import '../../../core/services/location_service.dart';
+import '../../../shared/components/refresh_action.dart';
 import '../../../shared/components/skeleton.dart';
 import '../../admin/screens/admin_dashboard_screen.dart';
 import '../../auth/providers/auth_provider.dart';
@@ -38,9 +39,7 @@ class _HouseholdHomeScreenState extends State<HouseholdHomeScreen> with WidgetsB
   Timer? _acceptPollTimer;
   HouseholdProvider? _hp;
   StreamSubscription<Map<String, dynamic>>? _acceptSub;
-  String? _listeningBookingId;
   String? _autoOpenedBookingId;
-  bool _homeWasCovered = false;
 
   @override
   void initState() {
@@ -103,21 +102,6 @@ class _HouseholdHomeScreenState extends State<HouseholdHomeScreen> with WidgetsB
     super.dispose();
   }
 
-  static const _preAccept = ['PENDING', 'SEARCHING', 'ASSIGNED'];
-
-  /// Keeps the socket booking-room + accept listener alive for the current
-  /// active-but-not-yet-accepted booking, so the household is notified the
-  /// instant a collector accepts — even while sitting on the home tab.
-  void _ensureListeningToActive() {
-    final active = _hp?.activeBooking;
-    final id = active?['id'] as String?;
-    final status = (active?['status'] as String?)?.toUpperCase();
-    if (id != null && _preAccept.contains(status) && _listeningBookingId != id) {
-      _hp!.listenToBooking(id);
-      _listeningBookingId = id;
-    }
-  }
-
   /// Takes the household straight to the live tracking / collector-profile
   /// screen when their pickup is accepted (unless they're already on it).
   void _onBookingAccepted(Map<String, dynamic> booking) {
@@ -160,7 +144,6 @@ class _HouseholdHomeScreenState extends State<HouseholdHomeScreen> with WidgetsB
       _hp!.loadSubscriptions(),
       _hp!.loadSavedAddresses(),
     ]);
-    _ensureListeningToActive();
     if (_myPos != null && mounted) {
       _hp!.subscribeToNearby(_myPos!.latitude, _myPos!.longitude);
       _subscribedPos = _myPos;
@@ -171,9 +154,7 @@ class _HouseholdHomeScreenState extends State<HouseholdHomeScreen> with WidgetsB
       _hp?.loadOnlineCollectors(lat: pos?.latitude, lng: pos?.longitude);
       if (pos != null) _hp?.loadSurge(pos.latitude, pos.longitude);
     });
-    // Fast fallback so "collector accepted / on the way" shows within seconds
-    // even if the socket is slow. Self-guards: only hits the network while a
-    // booking is still awaiting a collector.
+    // Backup for the live feed. Only calls the server during a pickup.
     _acceptPollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       _hp?.pollActiveBookingStatus();
     });
@@ -184,19 +165,6 @@ class _HouseholdHomeScreenState extends State<HouseholdHomeScreen> with WidgetsB
     final auth = context.watch<AuthProvider>();
     if (auth.user?.isAdmin == true) {
       return const AdminDashboardScreen();
-    }
-    // When we return to the home route (e.g. after backing out of a tracking
-    // screen, whose dispose tears down the socket handlers), re-arm the accept
-    // listener so an incoming acceptance still routes the user to tracking.
-    final isCurrent = ModalRoute.of(context)?.isCurrent ?? true;
-    if (isCurrent && _homeWasCovered) {
-      _homeWasCovered = false;
-      _listeningBookingId = null;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _ensureListeningToActive();
-      });
-    } else if (!isCurrent) {
-      _homeWasCovered = true;
     }
     return Scaffold(
       backgroundColor: HouseholdColors.sand,
@@ -259,11 +227,7 @@ class _PickupsTab extends StatelessWidget {
         children: [
           Row(children: [
             Expanded(child: Text('Pickups', style: HouseholdType.hero)),
-            IconButton(
-              tooltip: 'Refresh',
-              onPressed: provider.loading ? null : provider.loadBookings,
-              icon: Icon(Icons.refresh_rounded, color: HouseholdColors.primary),
-            ),
+            RefreshAction(onRefresh: provider.refreshAll, color: HouseholdColors.primary),
           ]),
           const SizedBox(height: 8),
           Text('Upcoming, searching, and active collection requests.', style: HouseholdType.body.copyWith(color: HouseholdColors.gray)),

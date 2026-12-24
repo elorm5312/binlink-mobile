@@ -4,8 +4,9 @@ import 'package:provider/provider.dart';
 import '../../../core/design_system/household_design_system.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../../shared/components/binlink_avatar.dart';
+import '../../../shared/components/refresh_action.dart';
+import '../providers/household_provider.dart';
 import '../screens/favorites_screen.dart';
-import '../screens/referral_screen.dart';
 
 class ProfileTab extends StatelessWidget {
   const ProfileTab({super.key});
@@ -17,7 +18,17 @@ class ProfileTab extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 116),
         children: [
-          Text('Profile', style: HouseholdType.hero),
+          Row(children: [
+            Expanded(child: Text('Profile', style: HouseholdType.hero)),
+            RefreshAction(
+              color: HouseholdColors.primary,
+              onRefresh: () async {
+                final household = context.read<HouseholdProvider>();
+                await context.read<AuthProvider>().refreshProfile();
+                return household.refreshAll();
+              },
+            ),
+          ]),
           const SizedBox(height: 18),
           HCard(
             child: Row(children: [
@@ -42,11 +53,6 @@ class ProfileTab extends StatelessWidget {
             icon: 'star',
             label: 'Favorite collectors',
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FavoritesScreen())),
-          ),
-          _ProfileAction(
-            icon: 'rewards',
-            label: 'Invite & earn',
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReferralScreen())),
           ),
           const _ProfileAction(icon: 'calendar', label: 'Subscriptions', route: '/subscriptions'),
           const _ProfileAction(icon: 'notifications', label: 'Notifications', route: '/notifications'),

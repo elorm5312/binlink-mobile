@@ -6,6 +6,7 @@ import '../../../core/design_system/household_design_system.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/services/receipt_service.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../shared/components/refresh_action.dart';
 import '../../../shared/components/skeleton.dart';
 import '../providers/household_provider.dart';
 
@@ -26,11 +27,7 @@ class HistoryTab extends StatelessWidget {
         children: [
           Row(children: [
             Expanded(child: Text('History', style: HouseholdType.hero)),
-            IconButton(
-              tooltip: 'Refresh',
-              onPressed: provider.loading ? null : provider.loadBookings,
-              icon: Icon(Icons.refresh_rounded, color: HouseholdColors.primary),
-            ),
+            RefreshAction(onRefresh: provider.refreshAll, color: HouseholdColors.primary),
           ]),
           const SizedBox(height: 8),
           Text('Receipts, carbon savings, past pickups, and service records.', style: HouseholdType.body.copyWith(color: HouseholdColors.gray)),

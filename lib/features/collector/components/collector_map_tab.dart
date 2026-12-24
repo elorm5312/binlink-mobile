@@ -9,6 +9,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../core/design_system/collector_design_system.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/components/binlink_map.dart';
+import '../../../shared/components/refresh_action.dart';
 import '../../../shared/screens/messages_screen.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../providers/collector_provider.dart';
@@ -17,7 +18,6 @@ import '../screens/verification_screen.dart';
 import '../../../core/services/maps_launcher.dart';
 import 'package:binlink_mobile/core/utils/json_num.dart';
 import 'package:binlink_mobile/shared/components/profile_completion_sheet.dart';
-import 'package:binlink_mobile/core/network/socket_service.dart';
 
 class CollectorMapTab extends StatelessWidget {
   const CollectorMapTab({super.key, required this.pos});
@@ -67,9 +67,7 @@ class CollectorMapTab extends StatelessWidget {
                 decoration: BoxDecoration(color: CollectorColors.dark, borderRadius: BorderRadius.circular(20)),
                 child: Text('$capacity%', style: CollectorType.caption.copyWith(color: CollectorColors.green, fontWeight: FontWeight.w900)),
               ),
-              const SizedBox(width: 8),
-              const _RefreshButton(),
-              const SizedBox(width: 10),
+              RefreshAction(onRefresh: provider.refreshAll, color: CollectorColors.white),
               GestureDetector(
                 onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MessagesScreen())),
                 child: Icon(PhosphorIcons.chatCircleDots(), color: CollectorColors.white),
@@ -350,11 +348,11 @@ class _OnlineBar extends StatelessWidget {
         ? 'Get verified to start'
         : (isOnline ? "You're online" : "You're offline");
     final String sub = !verified
-        ? 'Upload your documents for review'
+        ? 'Your account is waiting for approval'
         : (isOnline
             ? 'Receiving nearby pickups'
             : (locating ? 'Finding your location…' : 'Go online to start earning'));
-    final String action = !verified ? 'VERIFY' : (isOnline ? 'GO OFFLINE' : 'GO ONLINE');
+    final String action = !verified ? 'CHECK' : (isOnline ? 'GO OFFLINE' : 'GO ONLINE');
 
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
@@ -395,46 +393,6 @@ class _OnlineBar extends StatelessWidget {
           ),
         ),
       ]),
-    );
-  }
-}
-
-
-/// Reconnects the live feed and reloads dashboard, online status and open jobs.
-class _RefreshButton extends StatefulWidget {
-  const _RefreshButton();
-
-  @override
-  State<_RefreshButton> createState() => _RefreshButtonState();
-}
-
-class _RefreshButtonState extends State<_RefreshButton> {
-  bool _busy = false;
-
-  Future<void> _refresh() async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    HapticFeedback.selectionClick();
-    final prov = context.read<CollectorProvider>();
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await SocketService.ensureConnected();
-      await prov.loadDashboard();
-      await prov.syncOnlineFromServer();
-      await prov.refreshAvailableJobs();
-      messenger.showSnackBar(const SnackBar(content: Text('Up to date'), duration: Duration(seconds: 1)));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: _refresh,
-      child: _busy
-          ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: CollectorColors.green))
-          : Icon(PhosphorIcons.arrowClockwise(), color: CollectorColors.white),
     );
   }
 }

@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/design_system/household_design_system.dart';
 import '../../../shared/components/binlink_map.dart';
+import '../../../shared/components/refresh_action.dart';
 import '../../../shared/components/searching_radar_widget.dart';
 import '../../../shared/screens/messages_screen.dart';
 import '../providers/household_provider.dart';
@@ -74,14 +75,11 @@ class _HomeTabState extends State<HomeTab> {
               HIcon('location', color: HouseholdColors.primary),
               const SizedBox(width: 12),
               Expanded(child: Text(locating ? 'Locating you…' : 'Where should we collect?', style: HouseholdType.section)),
-              GestureDetector(
-                onTap: () {
-                  provider.loadBookings();
-                  provider.loadOnlineCollectors();
-                },
-                child: Icon(PhosphorIcons.arrowClockwise(), color: HouseholdColors.primary),
+              RefreshAction(
+                color: HouseholdColors.primary,
+                onRefresh: () => provider.refreshAll(lat: widget.myPos?.latitude, lng: widget.myPos?.longitude),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 4),
               GestureDetector(
                 onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MessagesScreen())),
                 child: Icon(PhosphorIcons.chatCircleDots(), color: HouseholdColors.charcoal),
@@ -169,7 +167,7 @@ class _BookingPanel extends StatelessWidget {
       final needsPayment = isComplete && active!['paymentStatus'] != 'PAID';
       final amountDue = num.tryParse('${active!['negotiatedAmount'] ?? active!['totalAmount']}') ?? 0;
       final asset = isCancelled ? HouseholdAssets.networkError : (isComplete ? HouseholdAssets.complete : HouseholdAssets.arriving);
-      final title = isCancelled ? 'Pickup cancelled' : (isComplete ? 'Pickup complete' : isArriving ? 'Collector arriving' : status.replaceAll('_', ' '));
+      final title = isCancelled ? 'Pickup cancelled' : (isComplete ? 'Pickup complete' : status == 'ARRIVED' ? 'Your collector is here' : status == 'COLLECTING' ? 'Collecting your waste' : isArriving ? 'Collector arriving' : status.replaceAll('_', ' '));
       final copy = isCancelled
           ? 'This pickup was cancelled. Book a new one to continue.'
           : (needsPayment

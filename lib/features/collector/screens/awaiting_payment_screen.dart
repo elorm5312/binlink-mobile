@@ -7,6 +7,7 @@ import '../../../core/design_system/collector_design_system.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/socket_service.dart';
 import '../../../core/utils/json_num.dart';
+import '../../../shared/components/refresh_action.dart';
 
 /// Shown to the collector right after completing a pickup: waits until the
 /// household pays (live 'booking:paid' event, with polling as a backup) and
@@ -48,19 +49,27 @@ class _AwaitingPaymentScreenState extends State<AwaitingPaymentScreen> {
     super.dispose();
   }
 
-  Future<void> _check() async {
-    if (_paid) return;
+  Future<bool> _refresh() async {
+    await SocketService.reconnect();
+    return _check();
+  }
+
+  Future<bool> _check() async {
+    if (_paid) return true;
     try {
       final res = await ApiClient.get('/api/bookings/${widget.bookingId}');
       final b = Map<String, dynamic>.from(res.data['data'] as Map);
       final amount = jsonDouble(b['totalAmount']);
-      if (!mounted) return;
+      if (!mounted) return true;
       if (b['paymentStatus'] == 'PAID') {
         _markPaid(amount);
       } else if (amount != null && amount != _amount) {
         setState(() => _amount = amount);
       }
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   void _markPaid(double? amount) {
@@ -85,6 +94,11 @@ class _AwaitingPaymentScreenState extends State<AwaitingPaymentScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (!_paid)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: RefreshAction(onRefresh: _refresh, color: CollectorColors.white, size: 28),
+                ),
               const Spacer(),
               Container(
                 width: 120,

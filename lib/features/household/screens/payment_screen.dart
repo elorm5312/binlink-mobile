@@ -5,6 +5,7 @@ import 'package:lottie/lottie.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../shared/components/refresh_action.dart';
 import '../../../core/design_system/household_design_system.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/services/receipt_service.dart';
@@ -94,7 +95,8 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
             Row(children: [
               IconButton(onPressed: () => Navigator.maybePop(context), icon: HIcon('route', color: HouseholdColors.forest)),
               const SizedBox(width: 8),
-              Text('Payment', style: HouseholdType.title),
+              Expanded(child: Text('Payment', style: HouseholdType.title)),
+              RefreshAction(onRefresh: _refresh, color: HouseholdColors.primary),
             ]),
             const SizedBox(height: 12),
             HCard(
@@ -242,6 +244,35 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
         ),
       ),
     );
+  }
+
+  /// Refresh button: is it already paid? Otherwise update the price and wallet.
+  Future<bool> _refresh() async {
+    final id = widget.booking['id'] as String?;
+    if (id == null) return false;
+    final provider = context.read<HouseholdProvider>();
+    // Ask the payment company first, in case its confirmation got lost.
+    final ref = _reference;
+    if (ref != null) {
+      try {
+        await ApiClient.post('/api/payments/verify', {'bookingId': id, 'reference': ref});
+      } catch (_) {}
+    }
+    final fresh = await provider.fetchBooking(id);
+    await provider.loadWalletSummary();
+    if (fresh == null) return false;
+    if (!mounted) return true;
+    if (fresh['paymentStatus'] == 'PAID') {
+      _cancelPolling = true;
+      _reference = ref ?? fresh['paystackRef'] as String?;
+      await _finishPayment(id);
+      return true;
+    }
+    setState(() {
+      widget.booking.addAll(fresh);
+      _error = null;
+    });
+    return true;
   }
 
   /// Let the customer enter their own negotiated price. Stored on the booking
@@ -486,7 +517,8 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
       setState(() {
         _polling = false;
         _promptText = null;
-        _error = 'We didn\'t get a confirmation in time. If you approved the prompt, tap Pay again to retry.';
+        _error = 'We have not had a confirmation yet. If you approved the prompt, do not pay again: '
+            'tap the refresh button at the top to check. If you did not get a prompt, tap Pay to try again.';
       });
     }
   }
@@ -509,7 +541,7 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
       if (mounted) {
         setState(() {
           _verifying = false;
-          _error = 'We could not confirm the payment yet. If you approved it, wait a moment and tap Verify payment.';
+          _error = 'We could not confirm the payment yet. If you approved it, wait a moment and tap the refresh button at the top.';
         });
       }
       return;

@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/socket_service.dart';
 import '../../../core/gps/kalman_filter.dart';
+import '../../../core/storage/secure_storage.dart';
 import '../../../shared/models/app_notification.dart';
 import '../../../shared/models/reward_models.dart';
 import 'package:binlink_mobile/core/utils/json_num.dart';
@@ -87,26 +90,103 @@ class HouseholdProvider extends ChangeNotifier {
       .map(Coupon.fromJson)
       .toList();
 
+  static const _activeStatuses = [
+    'PENDING', 'SEARCHING', 'ASSIGNED', 'ACCEPTED',
+    'EN_ROUTE', 'ON_THE_WAY', 'ARRIVED', 'COLLECTING', 'COLLECTED',
+  ];
+  static const _preAccept = ['PENDING', 'SEARCHING', 'ASSIGNED'];
+
+  /// The newest copy of a booking this app knows about, or null.
+  Map<String, dynamic>? bookingById(String? id) {
+    if (id == null) return null;
+    if (_activeBooking?['id'] == id) return _activeBooking;
+    for (final b in _bookings) {
+      if (b['id'] == id) return b;
+    }
+    return null;
+  }
+
+  /// Merges [changes] into the booking everywhere it is held.
+  void _patchBooking(String id, Map<String, dynamic> changes) {
+    final idx = _bookings.indexWhere((b) => b['id'] == id);
+    if (idx >= 0) _bookings[idx] = {..._bookings[idx], ...changes};
+    if (_activeBooking?['id'] == id) {
+      _activeBooking = {..._activeBooking!, ...changes};
+    } else if (_activeBooking == null && idx >= 0 &&
+        _activeStatuses.contains(_bookings[idx]['status'])) {
+      _activeBooking = _bookings[idx];
+    }
+    notifyListeners();
+  }
+
+  /// Replaces the list with the server's, and announces a pickup that was
+  /// accepted while we were not listening.
+  void _applyBookings(List<Map<String, dynamic>> list) {
+    final before = _activeBooking;
+    _bookings = list;
+    _activeBooking = null;
+    for (final b in list) {
+      if (_activeStatuses.contains(b['status'])) {
+        _activeBooking = b;
+        break;
+      }
+    }
+    _followCollectorFromServer();
+    final now = _activeBooking;
+    if (before != null && now != null && before['id'] == now['id'] &&
+        _preAccept.contains(before['status']) && !_preAccept.contains(now['status']) &&
+        !_bookingAccepted.isClosed) {
+      _bookingAccepted.add(Map<String, dynamic>.from(now));
+    }
+  }
+
+  /// If live positions have stopped, use the last one the server has.
+  void _followCollectorFromServer() {
+    final live = _lastLiveLocation;
+    if (live != null && DateTime.now().difference(live).inSeconds < 20) return;
+    final c = _activeBooking?['collector'];
+    if (c is! Map || _trackedBookingId != _activeBooking?['id']) return;
+    final lat = jsonDouble(c['lastLat']);
+    final lng = jsonDouble(c['lastLng']);
+    if (lat == null || lng == null) return;
+    _collectorLat = lat;
+    _collectorLng = lng;
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchBookings() async {
+    final res = await ApiClient.get('/api/bookings');
+    return List<Map<String, dynamic>>.from(res.data['data'] as List? ?? []);
+  }
+
   Future<void> loadBookings() async {
     _setLoading(true);
     try {
-      final res = await ApiClient.get('/api/bookings');
-      _bookings = List<Map<String, dynamic>>.from(res.data['data'] as List);
-      _activeBooking = _bookings.firstWhere(
-        (b) => ['PENDING', 'SEARCHING', 'ASSIGNED', 'ACCEPTED',
-                 'EN_ROUTE', 'ON_THE_WAY', 'ARRIVED',
-                 'COLLECTING', 'COLLECTED'].contains(b['status']),
-        orElse: () => {},
-      );
-      if (_activeBooking?.isEmpty == true) _activeBooking = null;
+      _applyBookings(await _fetchBookings());
       _error = null;
       // Keep the "Make payment now" notification in step with what is owed.
       PaymentDueNotifier.sync(unpaidPayments);
     } on DioException catch (e) {
-      _error = e.response?.data?['error'] ?? 'Failed to load bookings';
+      final data = e.response?.data;
+      _error = (data is Map ? data['error'] as String? : null) ?? 'Failed to load bookings';
     } finally {
       _setLoading(false);
     }
+  }
+
+  /// The refresh button: new live connection, then reload everything.
+  Future<bool> refreshAll({double? lat, double? lng}) async {
+    await SocketService.reconnect();
+    await loadBookings();
+    final ok = _error == null;
+    await Future.wait([
+      loadWalletSummary(),
+      loadNotifications(),
+      loadSubscriptions(),
+      loadSavedAddresses(),
+      loadOnlineCollectors(lat: lat, lng: lng),
+      if (lat != null && lng != null) loadSurge(lat, lng),
+    ]);
+    return ok;
   }
 
   Future<void> loadOnlineCollectors({double? lat, double? lng}) async {
@@ -311,7 +391,9 @@ class HouseholdProvider extends ChangeNotifier {
   Future<Map<String, dynamic>?> fetchBooking(String id) async {
     try {
       final res = await ApiClient.get('/api/bookings/$id');
-      return Map<String, dynamic>.from(res.data['data'] as Map);
+      final booking = Map<String, dynamic>.from(res.data['data'] as Map);
+      _patchBooking(id, booking);
+      return booking;
     } catch (_) {
       return null;
     }
@@ -349,38 +431,25 @@ class HouseholdProvider extends ChangeNotifier {
     }
   }
 
-  // ── Tipping ───────────────────────────────────────────────────────────────
-  /// Tips the collector for a completed booking. Returns null on success, or a
-  /// user-facing error string. When the wallet is short, sets [tipShortfall].
-  double? tipShortfall;
-  Future<String?> tipCollector(String bookingId, double amount) async {
-    tipShortfall = null;
-    try {
-      await ApiClient.post('/api/bookings/$bookingId/tip', {'amount': amount});
-      await loadBookings();
-      await loadWalletSummary();
-      return null;
-    } on DioException catch (e) {
-      final data = e.response?.data;
-      if (data is Map && data['requiresTopUp'] == true) {
-        tipShortfall = jsonDouble(data['shortfall']) ?? 0;
-      }
-      return (data is Map ? data['error'] as String? : null) ?? 'Could not send tip';
-    } catch (_) {
-      return 'Something went wrong. Please try again.';
-    }
-  }
-
   // ── Favorite collectors ───────────────────────────────────────────────────
   List<Map<String, dynamic>> _favorites = [];
   List<Map<String, dynamic>> get favorites => List.unmodifiable(_favorites);
   bool isFavorite(String collectorId) =>
       _favorites.any((c) => c['id'] == collectorId);
 
+  // Kept on this phone, per account.
+  Future<String> _favoritesKey() async {
+    final user = await SecureStorage.getUser();
+    return 'favorite_collectors_${user?['id'] ?? ''}';
+  }
+
   Future<void> loadFavorites() async {
     try {
-      final res = await ApiClient.get('/api/profile/favorites');
-      _favorites = List<Map<String, dynamic>>.from(res.data['data'] as List? ?? []);
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(await _favoritesKey());
+      _favorites = raw == null
+          ? []
+          : List<Map<String, dynamic>>.from(jsonDecode(raw) as List);
       notifyListeners();
     } catch (_) {}
   }
@@ -388,15 +457,19 @@ class HouseholdProvider extends ChangeNotifier {
   Future<bool> toggleFavorite(Map<String, dynamic> collector) async {
     final id = collector['id'] as String?;
     if (id == null) return false;
-    final wasFav = isFavorite(id);
+    final next = isFavorite(id)
+        ? _favorites.where((c) => c['id'] != id).toList()
+        : [
+            {
+              for (final k in const ['id', 'fullName', 'profilePhoto', 'rating', 'vehicleType', 'vehiclePlate'])
+                if (collector[k] != null) k: collector[k],
+            },
+            ..._favorites,
+          ];
     try {
-      if (wasFav) {
-        await ApiClient.delete('/api/profile/favorites/$id');
-        _favorites.removeWhere((c) => c['id'] == id);
-      } else {
-        await ApiClient.post('/api/profile/favorites', {'collectorId': id});
-        _favorites.insert(0, collector);
-      }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(await _favoritesKey(), jsonEncode(next));
+      _favorites = next;
       notifyListeners();
       return true;
     } catch (_) {
@@ -404,6 +477,7 @@ class HouseholdProvider extends ChangeNotifier {
     }
   }
 
+  // Not reachable in the app yet: the server has no referral bonus.
   // ── Referral program ────────────────────────────────────────────────────────
   Map<String, dynamic>? _referral;
   Map<String, dynamic>? get referral => _referral;
@@ -537,60 +611,136 @@ class HouseholdProvider extends ChangeNotifier {
     }
   }
 
-  /// Fallback poll so the household sees ACCEPTED / status changes within a few
-  /// seconds even when the socket is slow or dropped (the top complaint was a
-  /// long delay before "collector accepted / on the way" showed). Cheap: it
-  /// only hits the network while the active booking is still awaiting a
-  /// collector, and fires [onBookingAccepted] the moment it flips out of the
-  /// pre-accept states so the UI routes to live tracking.
+  int _pollTick = 0;
+
+  /// Backup for the live feed, called every 5 s from the home screen: checks
+  /// every 5 s while waiting for a collector and every 10 s during the pickup,
+  /// so a missed update never needs the app to be reopened. Does nothing when
+  /// there is no pickup under way.
   Future<void> pollActiveBookingStatus() async {
-    const preAccept = ['PENDING', 'SEARCHING', 'ASSIGNED'];
-    final current = _activeBooking;
-    final id = current?['id'] as String?;
-    final prevStatus = (current?['status'] as String?)?.toUpperCase();
-    if (id == null || prevStatus == null || !preAccept.contains(prevStatus)) return;
+    final status = _activeBooking?['status'];
+    if (!_activeStatuses.contains(status)) return;
+    _pollTick++;
+    if (!_preAccept.contains(status) && _pollTick.isOdd) return;
     try {
-      final res = await ApiClient.get('/api/bookings');
-      final list = List<Map<String, dynamic>>.from(res.data['data'] as List? ?? []);
-      final fresh = list.firstWhere((b) => b['id'] == id, orElse: () => const {});
-      if (fresh.isEmpty) return;
-      final newStatus = (fresh['status'] as String?)?.toUpperCase();
-      if (newStatus == null || newStatus == prevStatus) return;
-      _bookings = list;
-      _activeBooking = fresh;
+      _applyBookings(await _fetchBookings());
+      PaymentDueNotifier.sync(unpaidPayments);
       notifyListeners();
-      if (!preAccept.contains(newStatus) && !_bookingAccepted.isClosed) {
-        _bookingAccepted.add(Map<String, dynamic>.from(fresh));
-      }
     } catch (_) {
       // Best-effort; next tick retries.
     }
   }
 
-  // Registers the always-on socket listeners (not tied to a booking). Call once
-  // after login. Currently: the live in-app notifications feed.
+  // ── Live updates ───────────────────────────────────────────────────────────
+  // Registered once and kept for the life of the app. They used to be added by
+  // the tracking screen and removed when it closed, which left the home screen
+  // showing an old status until the app was restarted.
   bool _globalListening = false;
+  String? _trackedBookingId;
+  DateTime? _lastLiveLocation;
+
   void listenGlobal() {
     if (_globalListening) return;
     _globalListening = true;
-    SocketService.on('notification:new', (data) {
-      try {
-        final n = AppNotification.fromJson(Map<String, dynamic>.from(data as Map));
-        if (!_notifications.any((x) => x.id == n.id)) {
-          _notifications.insert(0, n);
-          _unreadNotifications += 1;
-          notifyListeners();
-        }
-      } catch (_) {}
-    });
+    SocketService.on('notification:new', _onNotification);
+    SocketService.on('booking:accepted', _onAccepted);
+    SocketService.on('booking:status', _onStatus);
+    SocketService.on('booking:paid', _onPaid);
+    SocketService.on('booking:negotiation', _onNegotiation);
+    SocketService.on('collector:location', _onCollectorLocation);
   }
 
+  void _onNotification(dynamic data) {
+    try {
+      final n = AppNotification.fromJson(Map<String, dynamic>.from(data as Map));
+      if (_notifications.any((x) => x.id == n.id)) return;
+      _notifications.insert(0, n);
+      _unreadNotifications += 1;
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  void _onAccepted(dynamic data) {
+    try {
+      final d = Map<String, dynamic>.from(data as Map);
+      final id = (d['bookingId'] ?? _trackedBookingId) as String?;
+      if (id == null) return;
+      final wasWaiting = _preAccept.contains(bookingById(id)?['status']);
+      _patchBooking(id, {
+        'status': 'ACCEPTED',
+        if (d['collector'] is Map) 'collector': Map<String, dynamic>.from(d['collector'] as Map),
+      });
+      final now = bookingById(id);
+      if (wasWaiting && now != null && !_bookingAccepted.isClosed) {
+        _bookingAccepted.add(Map<String, dynamic>.from(now));
+      }
+    } catch (_) {}
+  }
+
+  void _onStatus(dynamic data) {
+    try {
+      final d = Map<String, dynamic>.from(data as Map);
+      final id = d['bookingId'] as String?;
+      final status = d['status'] as String?;
+      if (id == null || status == null) return;
+      _patchBooking(id, {
+        'status': status,
+        if (status == 'SEARCHING') 'collector': null, // being given to someone else
+      });
+    } catch (_) {}
+  }
+
+  void _onPaid(dynamic data) {
+    try {
+      final id = (data as Map)['bookingId'] as String?;
+      if (id != null) _patchBooking(id, {'paymentStatus': 'PAID'});
+    } catch (_) {}
+  }
+
+  void _onNegotiation(dynamic data) {
+    try {
+      final d = Map<String, dynamic>.from(data as Map);
+      final id = d['bookingId'] as String?;
+      if (id == null) return;
+      _patchBooking(id, {
+        if (d['status'] != null) 'negotiatedStatus': d['status'],
+        if (d['proposal'] != null) 'negotiatedProposal': d['proposal'],
+        if (d['amount'] != null) ...{
+          'negotiatedAmount': d['amount'],
+          'totalAmount': d['amount'],
+        },
+      });
+    } catch (_) {}
+  }
+
+  void _onCollectorLocation(dynamic data) {
+    try {
+      final d = Map<String, dynamic>.from(data as Map);
+      final id = d['bookingId'];
+      if (id != null && id != (_trackedBookingId ?? _activeBooking?['id'])) return;
+      final rawLat = jsonDouble(d['lat']);
+      final rawLng = jsonDouble(d['lng']);
+      if (rawLat == null || rawLng == null) return;
+      _lastLiveLocation = DateTime.now();
+      // Apply Kalman filter — rejects teleport glitches, smooths Ghana 3G noise
+      final smooth = _gpsSmoother.process(rawLat, rawLng);
+      if (smooth == null) return;
+      _collectorLat = smooth.lat;
+      _collectorLng = smooth.lng;
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  /// Follow one booking on the tracking screen.
   void listenToBooking(String bookingId) {
+    listenGlobal();
     SocketService.joinBookingRoom(bookingId);
+    if (_trackedBookingId != bookingId) _resetCollectorPosition();
+    _trackedBookingId = bookingId;
 
     // Seed the collector marker from their last known position so the truck is
     // visible immediately, before the first live 'collector:location' arrives.
-    final seed = _activeBooking?['collector'];
+    final seed = bookingById(bookingId)?['collector'];
     if (seed is Map && _collectorLat == null) {
       final la = jsonDouble(seed['lastLat']);
       final lo = jsonDouble(seed['lastLng']);
@@ -599,81 +749,19 @@ class HouseholdProvider extends ChangeNotifier {
         _collectorLng = lo;
       }
     }
-
-    SocketService.on('booking:accepted', (data) {
-      try {
-        _updateBookingStatus(bookingId, 'ACCEPTED');
-        final d = data as Map<String, dynamic>;
-        final collector = d['collector'];
-        if (_activeBooking != null) {
-          _activeBooking = {
-            ..._activeBooking!,
-            if (collector != null) 'collector': collector,
-            'status': 'ACCEPTED',
-          };
-          notifyListeners();
-          if (!_bookingAccepted.isClosed) {
-            _bookingAccepted.add(Map<String, dynamic>.from(_activeBooking!));
-          }
-        }
-      } catch (_) {}
-    });
-
-    SocketService.on('booking:status', (data) {
-      try {
-        final d = data as Map<String, dynamic>;
-        final status = d['status'] as String?;
-        if (d['bookingId'] != bookingId || status == null) return;
-        _updateBookingStatus(bookingId, status);
-        if (_activeBooking != null) {
-          _activeBooking = {..._activeBooking!, 'status': status};
-        }
-        notifyListeners();
-      } catch (_) {}
-    });
-
-    SocketService.on('collector:location', (data) {
-      try {
-        final d = data as Map<String, dynamic>;
-        final rawLat = jsonDouble(d['lat']);
-        final rawLng = jsonDouble(d['lng']);
-        if (rawLat == null || rawLng == null) return;
-        // Apply Kalman filter — rejects teleport glitches, smooths Ghana 3G noise
-        final smooth = _gpsSmoother.process(rawLat, rawLng);
-        if (smooth != null) {
-          _collectorLat = smooth.lat;
-          _collectorLng = smooth.lng;
-          notifyListeners();
-        }
-      } catch (_) {}
-    });
-
-    // Negotiated pricing: collector proposed / customer confirmed an amount.
-    SocketService.on('booking:negotiation', (data) {
-      try {
-        final d = data as Map<String, dynamic>;
-        if (d['bookingId'] != bookingId || _activeBooking == null) return;
-        _activeBooking = {
-          ..._activeBooking!,
-          if (d['status'] != null) 'negotiatedStatus': d['status'],
-          if (d['proposal'] != null) 'negotiatedProposal': d['proposal'],
-          if (d['amount'] != null) ...{
-            'negotiatedAmount': d['amount'],
-            'totalAmount': d['amount'],
-          },
-        };
-        notifyListeners();
-      } catch (_) {}
-    });
   }
 
-  void stopListening() {
-    SocketService.off('booking:accepted');
-    SocketService.off('booking:status');
-    SocketService.off('collector:location');
-    SocketService.off('booking:negotiation');
+  /// The tracking screen for [bookingId] closed. Live updates stay on.
+  void stopListening([String? bookingId]) {
+    if (bookingId != null && bookingId != _trackedBookingId) return;
+    _trackedBookingId = null;
+    _resetCollectorPosition();
+  }
+
+  void _resetCollectorPosition() {
     _collectorLat = null;
     _collectorLng = null;
+    _lastLiveLocation = null;
     _gpsSmoother.reset();
   }
 
@@ -1061,13 +1149,6 @@ class HouseholdProvider extends ChangeNotifier {
     }
   }
 
-  void _updateBookingStatus(String bookingId, String status) {
-    final idx = _bookings.indexWhere((b) => b['id'] == bookingId);
-    if (idx >= 0) {
-      _bookings[idx] = {..._bookings[idx], 'status': status};
-    }
-  }
-
   Map<String, dynamic>? _normalizeCollector(Map<String, dynamic> raw) {
     final id = raw['id'] ?? raw['collectorId'];
     final lat = (raw['lastLat'] ?? raw['lat']) as num?;
@@ -1094,7 +1175,12 @@ class HouseholdProvider extends ChangeNotifier {
 
   @override
   void dispose() {
-    stopListening();
+    SocketService.offHandler('notification:new', _onNotification);
+    SocketService.offHandler('booking:accepted', _onAccepted);
+    SocketService.offHandler('booking:status', _onStatus);
+    SocketService.offHandler('booking:paid', _onPaid);
+    SocketService.offHandler('booking:negotiation', _onNegotiation);
+    SocketService.offHandler('collector:location', _onCollectorLocation);
     unsubscribeFromNearby();
     _zoneEvents.close();
     _bookingAccepted.close();
@@ -1103,13 +1189,17 @@ class HouseholdProvider extends ChangeNotifier {
 
   // ── Test-only setters ───────────────────────────────────────────────────────
   @visibleForTesting
-  set bookingsForTest(List<Map<String, dynamic>> bookings) {
-    _bookings = bookings;
-    _activeBooking = _bookings.where((b) => [
-      'PENDING', 'SEARCHING', 'ASSIGNED', 'ACCEPTED',
-      'EN_ROUTE', 'ON_THE_WAY', 'ARRIVED', 'COLLECTING', 'COLLECTED',
-    ].contains(b['status'])).firstOrNull;
-  }
+  set bookingsForTest(List<Map<String, dynamic>> bookings) => _applyBookings(bookings);
+
+  /// Delivers a live event as if the server had sent it.
+  @visibleForTesting
+  void liveEventForTest(String event, Map<String, dynamic> data) => {
+        'booking:accepted': _onAccepted,
+        'booking:status': _onStatus,
+        'booking:paid': _onPaid,
+        'booking:negotiation': _onNegotiation,
+        'collector:location': _onCollectorLocation,
+      }[event]!(data);
 
   @visibleForTesting
   set subscriptionsForTest(List<Map<String, dynamic>> subs) {

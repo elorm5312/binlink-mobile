@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:image_picker/image_picker.dart';
@@ -6,8 +8,10 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/design_system/collector_design_system.dart';
+import '../../../core/network/socket_service.dart';
 import '../../../core/services/maps_launcher.dart';
 import '../../../shared/components/binlink_map.dart';
+import '../../../shared/components/refresh_action.dart';
 import '../../../shared/components/slide_to_confirm.dart';
 import '../../../shared/screens/call_screen.dart';
 import '../../../shared/screens/chat_screen.dart';
@@ -26,6 +30,76 @@ class ActivePickupScreen extends StatefulWidget {
 class _ActivePickupScreenState extends State<ActivePickupScreen> {
   late String _status = widget.booking['status'] as String? ?? 'ACCEPTED';
   // Weight capture removed — no weighing scale is used in the field.
+
+  Timer? _poll;
+  bool _closing = false;
+
+  String? get _bookingId => widget.booking['id'] as String?;
+
+  /// A job still on offer, opened from the Jobs tab to look at.
+  bool get _isMine =>
+      widget.booking['collectorId'] != null && !const ['PENDING', 'SEARCHING'].contains(_status);
+  bool get _isOver => const ['COMPLETED', 'CANCELLED'].contains(_status);
+
+  @override
+  void initState() {
+    super.initState();
+    final id = _bookingId;
+    if (id == null || !_isMine || _isOver) return;
+    SocketService.joinBookingRoom(id);
+    // Backup for the live feed: the price, a cancellation or a change made by
+    // support shows here within 10 s even if the live update never arrives.
+    _poll = Timer.periodic(const Duration(seconds: 10), (_) => _sync());
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  Future<bool> _sync() async {
+    final id = _bookingId;
+    if (id == null || !mounted || _isOver) return true;
+    return context.read<CollectorProvider>().syncPickup(id);
+  }
+
+  Future<bool> _refresh() async {
+    await SocketService.reconnect();
+    return _sync();
+  }
+
+  /// The household or support ended this pickup: say so, then leave.
+  Future<void> _closeCancelled() async {
+    if (_closing) return;
+    _closing = true;
+    _poll?.cancel();
+    await showDialog<void>(
+      context: context,
+      builder: (d) => AlertDialog(
+        backgroundColor: CollectorColors.charcoal,
+        title: Text('Pickup cancelled', style: CollectorType.title),
+        content: Text('This pickup is no longer yours. You can take a new job.', style: CollectorType.caption),
+        actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('OK'))],
+      ),
+    );
+    if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+  }
+
+  void _openAwaitingPayment({bool replace = false}) {
+    final route = MaterialPageRoute<void>(
+      builder: (_) => AwaitingPaymentScreen(
+        bookingId: _bookingId!,
+        amount: jsonDouble(
+            context.read<CollectorProvider>().pickupById(_bookingId)?['totalAmount'] ?? widget.booking['totalAmount']),
+      ),
+    );
+    if (replace) {
+      Navigator.of(context).pushReplacement(route);
+    } else {
+      Navigator.of(context).push(route);
+    }
+  }
 
   Widget _negBanner(String text, Color color) => Container(
         width: double.infinity,
@@ -127,7 +201,7 @@ class _ActivePickupScreenState extends State<ActivePickupScreen> {
       builder: (d) => AlertDialog(
         backgroundColor: CollectorColors.charcoal,
         title: Text('Report no-show?', style: CollectorType.title),
-        content: Text('Confirm the customer was not available. They will be charged a no-show fee and you\'ll be compensated.',
+        content: Text('Confirm the customer was not available. The pickup will be closed and nobody is charged.',
             style: CollectorType.caption),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
@@ -140,11 +214,13 @@ class _ActivePickupScreenState extends State<ActivePickupScreen> {
       ),
     );
     if (confirmed != true) return;
-    final bookingId = widget.booking['id'] as String?;
+    final bookingId = _bookingId;
     if (bookingId == null) return;
+    _closing = true; // our own cancellation needs no "was cancelled" message
     final ok = await provider.reportNoShow(bookingId);
+    if (!ok) _closing = false;
     if (!mounted) return;
-    messenger.showSnackBar(SnackBar(content: Text(ok ? 'No-show reported. You\'ve been compensated.' : 'Could not report no-show.')));
+    messenger.showSnackBar(SnackBar(content: Text(ok ? 'No-show reported. The pickup is closed.' : (provider.error ?? 'Could not report the no-show.'))));
     if (ok) navigator.maybePop();
   }
 
@@ -157,10 +233,13 @@ class _ActivePickupScreenState extends State<ActivePickupScreen> {
     final bookingId = widget.booking['id'] as String?;
     // Live negotiation fields come from the provider's active pickup; fall back
     // to the static booking copy for everything else.
-    final live = provider.activePickups.firstWhere(
-      (p) => p['id'] == bookingId,
-      orElse: () => widget.booking,
-    );
+    final live = provider.pickupById(bookingId) ?? widget.booking;
+    _status = live['status'] as String? ?? _status;
+    if (_status == 'CANCELLED' && _isMine && !_closing) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _closeCancelled();
+      });
+    }
     final negStatus = (live['negotiatedStatus'] ?? widget.booking['negotiatedStatus']) as String?;
     final negProposal = jsonDouble(live['negotiatedProposal'] ?? widget.booking['negotiatedProposal']);
     final negAgreed = jsonDouble(live['negotiatedAmount'] ?? widget.booking['negotiatedAmount']);
@@ -191,20 +270,13 @@ class _ActivePickupScreenState extends State<ActivePickupScreen> {
           child: CPanel(child: Row(children: [
             IconButton(onPressed: () => Navigator.maybePop(context), icon: CIcon('route', color: CollectorColors.white)),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(_status.replaceAll('_', ' '), style: CollectorType.title),
+              Text(_status.replaceAll('_', ' '), maxLines: 1, overflow: TextOverflow.ellipsis, style: CollectorType.title),
               Text(widget.booking['pickupAddress'] as String? ?? 'Active pickup route', maxLines: 1, overflow: TextOverflow.ellipsis, style: CollectorType.caption),
             ])),
+            RefreshAction(onRefresh: _refresh, color: CollectorColors.white, size: 22),
             IconButton(
               onPressed: _launchNavigation,
               icon: Icon(PhosphorIcons.navigationArrow(), color: CollectorColors.white),
-            ),
-            IconButton(
-              onPressed: _callCustomer,
-              icon: Icon(PhosphorIcons.phoneCall(), color: CollectorColors.green),
-            ),
-            IconButton(
-              onPressed: _openChat,
-              icon: Icon(PhosphorIcons.chatCircleDots(), color: CollectorColors.white),
             ),
           ])),
         ),
@@ -213,8 +285,13 @@ class _ActivePickupScreenState extends State<ActivePickupScreen> {
           right: 16,
           bottom: 24,
           child: CPanel(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              SvgPicture.asset(_assetForStatus(_status), height: 120),
+            // Scrolls on short screens instead of covering the bar at the top.
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height - MediaQuery.paddingOf(context).top - 190,
+              ),
+              child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+              SvgPicture.asset(_assetForStatus(_status), height: _isNegotiated ? 72 : 120),
               const SizedBox(height: 10),
               Text(_etaText, style: CollectorType.hero),
               Text('Navigation, proof capture, and completion', style: CollectorType.caption),
@@ -333,13 +410,24 @@ class _ActivePickupScreenState extends State<ActivePickupScreen> {
               // The two one-way on-site actions (Arrived, Collected) use a
               // slide-to-confirm; starting navigation stays a normal button.
               Builder(builder: (_) {
+                if (!_isMine) {
+                  return _negBanner('Go online on the Map tab to be offered this job', CollectorColors.gray);
+                }
+                if (_status == 'CANCELLED') return _negBanner('Pickup cancelled', CollectorColors.gray);
+                if (_status == 'COMPLETED') return _negBanner('Pickup completed', CollectorColors.green);
+                if (_status == 'COLLECTED') {
+                  return CButton(label: 'WAITING FOR PAYMENT', icon: 'wallet', onPressed: _openAwaitingPayment);
+                }
                 final action = _nextAction(_status);
                 // Negotiated pickup can't be collected until the price is agreed.
                 if (action == 'collected' && !priceAgreed) {
                   return _negBanner('Approve the price above before you can collect', CollectorColors.gray);
                 }
                 if (action == 'arrived' || action == 'collected') {
+                  // A new key per step: without it the finished "arrived" slider
+                  // was reused for "collected" and could not be moved.
                   return SlideToConfirm(
+                    key: ValueKey(action),
                     label: _nextLabel(_status),
                     icon: action == 'arrived' ? Icons.location_on : Icons.inventory_2,
                     onConfirmed: () => _advanceStatus(),
@@ -355,7 +443,7 @@ class _ActivePickupScreenState extends State<ActivePickupScreen> {
                 const SizedBox(height: 10),
                 CButton(label: 'OPEN GOOGLE MAPS', icon: 'navigation', secondary: true, onPressed: _launchNavigation),
               ],
-              if (_status == 'ARRIVED' || _status == 'COLLECTING') ...[
+              if (_status == 'ARRIVED') ...[
                 const SizedBox(height: 8),
                 TextButton(
                   onPressed: () => _confirmNoShow(provider),
@@ -363,6 +451,7 @@ class _ActivePickupScreenState extends State<ActivePickupScreen> {
                       style: CollectorType.caption.copyWith(color: CollectorColors.warning, fontWeight: FontWeight.w700)),
                 ),
               ],
+              if (_isMine && !_isOver) ...[
               const SizedBox(height: 10),
               Row(children: [
                 Expanded(child: CButton(label: _uploadedPhotos.contains('BEFORE') ? 'BEFORE SAVED' : 'BEFORE PHOTO', icon: 'before_photo', secondary: true, loading: _photoLoading, onPressed: () => _capturePhoto(provider, 'BEFORE'))),
@@ -371,7 +460,9 @@ class _ActivePickupScreenState extends State<ActivePickupScreen> {
               ]),
               const SizedBox(height: 10),
               CButton(label: 'REPORT ISSUE', icon: 'help', secondary: true, loading: _reportingException, onPressed: () => _reportException(provider)),
-            ]),
+              ],
+            ])),
+            ),
           ),
         ),
       ]),
@@ -445,8 +536,10 @@ class _ActivePickupScreenState extends State<ActivePickupScreen> {
   Future<bool> _advanceStatus() async {
     final provider = context.read<CollectorProvider>();
     final messenger = ScaffoldMessenger.of(context);
-    final navigator = Navigator.of(context);
+    // Worked out before the request: the screen rebuilds with the new status
+    // while we wait for it.
     final action = _nextAction(_status);
+    final nextStatus = _nextStatus(_status);
     final bookingId = widget.booking['id'] as String?;
     if (bookingId == null) return false;
 
@@ -463,19 +556,13 @@ class _ActivePickupScreenState extends State<ActivePickupScreen> {
       return false;
     }
 
-    final nextStatus = _nextStatus(_status);
     setState(() => _status = nextStatus);
     if (action == 'on-the-way' || action == 'en-route') {
       await _launchNavigation();
     }
     if (nextStatus == 'COLLECTED') {
       // Waste collected — wait on site until the household pays (which completes it).
-      navigator.pushReplacement(MaterialPageRoute(
-        builder: (_) => AwaitingPaymentScreen(
-          bookingId: bookingId,
-          amount: jsonDouble(widget.booking['totalAmount']),
-        ),
-      ));
+      _openAwaitingPayment(replace: true);
     }
     return true;
   }

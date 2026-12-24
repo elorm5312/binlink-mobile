@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/design_system/collector_design_system.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../shared/components/refresh_action.dart';
 import '../providers/collector_provider.dart';
 import 'active_pickup_screen.dart';
 
@@ -22,14 +23,20 @@ class _PickupsScreenState extends State<PickupsScreen> {
   @override
   Widget build(BuildContext context) {
     final p = context.watch<CollectorProvider>();
-    final jobs = [...p.assignedJobs, ...p.pendingJobs, ...p.completedJobs];
+    final seen = <String>{};
+    final jobs = [...p.assignedJobs, ...p.pendingJobs, ...p.completedJobs]
+        .where((j) => seen.add(j['id'] as String))
+        .toList();
     return SafeArea(
       child: RefreshIndicator(
         onRefresh: () => p.loadJobs(),
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 116),
           children: [
-            Text('Jobs', style: CollectorType.hero),
+            Row(children: [
+              Expanded(child: Text('Jobs', style: CollectorType.hero)),
+              RefreshAction(onRefresh: p.refreshAll, color: CollectorColors.green),
+            ]),
             const SizedBox(height: 8),
             Text('Incoming, assigned, active route, before photo, after photo, weight capture, and completion work.', style: CollectorType.body.copyWith(color: const Color(0xFFC8D0DA))),
             const SizedBox(height: 20),
@@ -65,7 +72,7 @@ class _JobCard extends StatelessWidget {
             CIcon('jobs', color: CollectorColors.green),
             const SizedBox(width: 12),
             Expanded(child: Text(job['pickupAddress'] as String? ?? 'Pickup address', maxLines: 1, overflow: TextOverflow.ellipsis, style: CollectorType.section)),
-            Text(Fmt.currency(Fmt.toDouble(job['totalAmount']) * .9), style: CollectorType.caption.copyWith(color: CollectorColors.green, fontWeight: FontWeight.w900)),
+            Text(Fmt.currency(Fmt.toDouble(job['totalAmount']) * CollectorProvider.collectorShare), style: CollectorType.caption.copyWith(color: CollectorColors.green, fontWeight: FontWeight.w900)),
           ]),
           const SizedBox(height: 10),
           Text(status.replaceAll('_', ' '), style: CollectorType.caption.copyWith(color: active ? CollectorColors.green : const Color(0xFFC8D0DA))),
