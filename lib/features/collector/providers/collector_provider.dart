@@ -40,8 +40,8 @@ class CollectorProvider extends ChangeNotifier {
       _activePickups.isNotEmpty ? _activePickups.first : null;
 
   // Earnings helpers
-  // Platform takes 10%; collector earns 90% of totalAmount
-  static const _collectorRate = 0.9;
+  /// The collector keeps 80% of the pickup price (same split as the server).
+  static const collectorShare = 0.8;
   Map<String, dynamic>? _earningsSummary;
 
   double get totalEarnings => Fmt.toDouble(_earningsSummary?['lifetime']?['netEarnings']);
@@ -52,7 +52,7 @@ class CollectorProvider extends ChangeNotifier {
         d.day == DateTime.now().day &&
         d.month == DateTime.now().month &&
         d.year == DateTime.now().year;
-  }).fold(0, (s, b) => s + Fmt.toDouble(b['totalAmount']) * _collectorRate);
+  }).fold(0, (s, b) => s + Fmt.toDouble(b['totalAmount']) * collectorShare);
 
   int get todayPickups => _completedPickups.where((b) {
     final d = DateTime.tryParse(b['completedAt'] as String? ?? '');
@@ -70,6 +70,91 @@ class CollectorProvider extends ChangeNotifier {
       _earningsSummary = Map<String, dynamic>.from(res.data['data'] as Map);
       notifyListeners();
     } catch (_) {}
+  }
+
+  // Pickups that ended without completing (cancelled, or moved to another
+  // collector). Kept so an open pickup screen can explain itself and close.
+  final Map<String, Map<String, dynamic>> _endedPickups = {};
+
+  /// The newest copy of a pickup this app knows about, or null.
+  Map<String, dynamic>? pickupById(String? id) {
+    if (id == null) return null;
+    if (_endedPickups.containsKey(id)) return _endedPickups[id];
+    for (final list in [_activePickups, _completedPickups, _allJobs]) {
+      for (final p in list) {
+        if (p['id'] == id) return p;
+      }
+    }
+    return null;
+  }
+
+  void _endPickup(String id) {
+    final last = pickupById(id) ?? {'id': id};
+    _activePickups.removeWhere((p) => p['id'] == id);
+    _allJobs.removeWhere((p) => p['id'] == id);
+    _pendingRequests.removeWhere((p) => p['id'] == id);
+    _endedPickups[id] = {...last, 'status': 'CANCELLED'};
+    notifyListeners();
+  }
+
+  /// Puts a pickup in the list its status belongs to.
+  void _storePickup(Map<String, dynamic> fresh) {
+    final id = fresh['id'] as String?;
+    if (id == null) return;
+    final merged = {...?pickupById(id), ...fresh};
+    final status = merged['status'];
+    if (status == 'CANCELLED' || status == 'SEARCHING') {
+      _endPickup(id);
+      return;
+    }
+    _endedPickups.remove(id);
+    final target = status == 'COMPLETED' ? _completedPickups : _activePickups;
+    final other = status == 'COMPLETED' ? _activePickups : _completedPickups;
+    other.removeWhere((p) => p['id'] == id);
+    final idx = target.indexWhere((p) => p['id'] == id);
+    if (idx >= 0) {
+      target[idx] = merged;
+    } else {
+      target.insert(0, merged);
+    }
+    final job = _allJobs.indexWhere((p) => p['id'] == id);
+    if (job >= 0) _allJobs[job] = merged;
+    notifyListeners();
+  }
+
+  /// Fetches one pickup from the server, so an open pickup screen is right even
+  /// if a live update was missed. Returns false when the server can't be reached.
+  Future<bool> syncPickup(String id) async {
+    try {
+      final res = await ApiClient.get('/api/bookings/$id');
+      _storePickup(Map<String, dynamic>.from(res.data['data'] as Map));
+      return true;
+    } on DioException catch (e) {
+      final code = e.response?.statusCode;
+      if (code == 403 || code == 404) {
+        _endPickup(id); // no longer this collector's pickup
+        return true;
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// The refresh button: new live connection, then reload everything.
+  Future<bool> refreshAll() async {
+    await SocketService.reconnect();
+    await loadDashboard();
+    final ok = _error == null;
+    await Future.wait([
+      syncOnlineFromServer(),
+      refreshAvailableJobs(),
+      loadJobs(),
+      loadWallet(),
+      loadNotifications(),
+      loadKyc(),
+    ]);
+    return ok;
   }
 
   Future<void> loadDashboard() async {
@@ -97,7 +182,8 @@ class CollectorProvider extends ChangeNotifier {
 
       _error = null;
     } on DioException catch (e) {
-      _error = e.response?.data?['error'] ?? 'Failed to load dashboard';
+      final data = e.response?.data;
+      _error = (data is Map ? data['error'] as String? : null) ?? 'Failed to load dashboard';
     } finally {
       _setLoading(false);
     }
@@ -177,6 +263,26 @@ class CollectorProvider extends ChangeNotifier {
       _pendingRequests.clear();
       _error = 'BinLink Eco support set you offline. Go online again when you are ready.';
       notifyListeners();
+    });
+
+    // The household or support cancelled, or the pickup finished elsewhere.
+    SocketService.on('booking:status', (data) {
+      try {
+        final d = Map<String, dynamic>.from(data as Map);
+        final id = d['bookingId'] as String?;
+        final status = d['status'] as String?;
+        if (id == null || status == null || pickupById(id) == null) return;
+        if (_endedPickups.containsKey(id)) return;
+        _storePickup({'id': id, 'status': status});
+      } catch (_) {}
+    });
+
+    // Support moved this pickup to another collector.
+    SocketService.on('booking:removed', (data) {
+      try {
+        final id = (data as Map)['bookingId'] as String?;
+        if (id != null) _endPickup(id);
+      } catch (_) {}
     });
 
     // Truck-full warning — backend emits at ≥90% load with the nearest dumpsite.
@@ -353,8 +459,39 @@ class CollectorProvider extends ChangeNotifier {
     }
   }
 
+  /// Sends the current position straight away. The position stream only speaks
+  /// when the phone moves, so a collector who went online while parked had no
+  /// position on the server and was never offered a job.
+  Future<void> _sendCurrentLocation() async {
+    final pos = await LocationService.getCurrentPosition() ??
+        await LocationService.getLastKnownPosition();
+    if (pos == null || !_isOnline) return;
+    _currentLat = pos.latitude;
+    _currentLng = pos.longitude;
+    _broadcastPosition(pos.latitude, pos.longitude);
+    try {
+      await ApiClient.put('/api/profile/location', {'lat': pos.latitude, 'lng': pos.longitude});
+    } catch (_) {}
+    notifyListeners();
+  }
+
+  /// One message per position. A pickup message also updates the general map, so
+  /// the plain one is only needed when there is no pickup under way.
+  void _broadcastPosition(double lat, double lng) {
+    const moving = ['ASSIGNED', 'ACCEPTED', 'EN_ROUTE', 'ON_THE_WAY', 'ARRIVED', 'COLLECTING'];
+    final pickups = _activePickups.where((p) => moving.contains(p['status'])).toList();
+    if (pickups.isEmpty) {
+      SocketService.broadcastLocation(lat: lat, lng: lng);
+      return;
+    }
+    for (final p in pickups) {
+      SocketService.broadcastLocation(bookingId: p['id'] as String, lat: lat, lng: lng);
+    }
+  }
+
   void _startLocationBroadcast() {
     _locationSub?.cancel();
+    unawaited(_sendCurrentLocation());
     DateTime lastUiNotify = DateTime.fromMillisecondsSinceEpoch(0);
     _locationSub = LocationService.getPositionStream()
         .listen((pos) async {
@@ -372,23 +509,7 @@ class CollectorProvider extends ChangeNotifier {
         notifyListeners();
       }
 
-      // Broadcast general location for zones (always)
-      SocketService.broadcastLocation(
-        lat: pos.latitude,
-        lng: pos.longitude,
-      );
-
-      // Targeted broadcast to active booking rooms — starts at ACCEPTED so the
-      // household sees the collector approaching from the moment they accept.
-      for (final pickup in _activePickups) {
-        if (['ASSIGNED', 'ACCEPTED', 'EN_ROUTE', 'ON_THE_WAY', 'ARRIVED', 'COLLECTING'].contains(pickup['status'])) {
-          SocketService.broadcastLocation(
-            bookingId: pickup['id'] as String,
-            lat: pos.latitude,
-            lng: pos.longitude,
-          );
-        }
-      }
+      _broadcastPosition(pos.latitude, pos.longitude);
     });
   }
 
@@ -411,8 +532,7 @@ class CollectorProvider extends ChangeNotifier {
       final res = await ApiClient.put('/api/bookings/$bookingId/accept');
       final booking = Map<String, dynamic>.from(res.data['data'] as Map);
       _pendingRequests.removeWhere((r) => r['id'] == bookingId);
-      _activePickups.add(booking);
-      notifyListeners();
+      _storePickup(booking);
       return booking;
     } on DioException catch (e) {
       _error = e.response?.data?['error'] ?? 'Failed to accept booking';
@@ -704,17 +824,16 @@ class CollectorProvider extends ChangeNotifier {
     }
   }
 
-  Future<bool> requestPayout(String momoNumber, double amount, String network) async {
+  Future<bool> requestPayout(String momoNumber, double amount) async {
     try {
       await ApiClient.post('/api/collectors/payout', {
         'momoNumber': momoNumber,
         'amount': amount,
-        'network': network,
       });
       await loadWallet();
       return true;
-    } on DioException catch (e) {
-      _error = e.response?.data?['error'] ?? 'Payout request failed';
+    } catch (e) {
+      _error = ApiClient.messageFrom(e) ?? 'Could not request the withdrawal. Try again.';
       notifyListeners();
       return false;
     }
@@ -738,12 +857,15 @@ class CollectorProvider extends ChangeNotifier {
 
   // ── No-show reporting ───────────────────────────────────────────────────────
   Future<bool> reportNoShow(String bookingId) async {
+    _error = null;
     try {
       await ApiClient.patch('/api/bookings/$bookingId/no-show', {});
       _activePickups.removeWhere((p) => p['id'] == bookingId);
+      _allJobs.removeWhere((p) => p['id'] == bookingId);
       notifyListeners();
       return true;
-    } catch (_) {
+    } catch (e) {
+      _error = ApiClient.messageFrom(e) ?? 'Could not report the no-show. Try again.';
       return false;
     }
   }
@@ -759,45 +881,12 @@ class CollectorProvider extends ChangeNotifier {
 
   Future<void> loadKyc() async {
     try {
-      final res = await ApiClient.get('/api/collector/kyc');
+      final res = await ApiClient.get('/api/collectors/kyc');
       final data = res.data['data'] as Map<String, dynamic>?;
       _accountStatus = (data?['accountStatus'] as String?) ?? _accountStatus;
       _kyc = data?['kyc'] as Map<String, dynamic>?;
       notifyListeners();
     } catch (_) {}
-  }
-
-  /// Submits KYC documents. [files] maps field → local file path for any of
-  /// 'ghanaCard', 'license', 'vehiclePhoto'. Returns null on success or an error.
-  Future<String?> submitKyc({
-    required Map<String, String> files,
-    String? ghanaCardNumber,
-    String? licenseNumber,
-  }) async {
-    try {
-      final form = FormData();
-      for (final entry in files.entries) {
-        form.files.add(MapEntry(
-          entry.key,
-          await MultipartFile.fromFile(entry.value, filename: entry.value.split('/').last),
-        ));
-      }
-      if (ghanaCardNumber != null && ghanaCardNumber.isNotEmpty) {
-        form.fields.add(MapEntry('ghanaCardNumber', ghanaCardNumber));
-      }
-      if (licenseNumber != null && licenseNumber.isNotEmpty) {
-        form.fields.add(MapEntry('licenseNumber', licenseNumber));
-      }
-      final res = await ApiClient.upload('/api/collector/kyc', form);
-      _kyc = res.data['data'] as Map<String, dynamic>?;
-      _accountStatus = 'PENDING';
-      notifyListeners();
-      return null;
-    } on DioException catch (e) {
-      return (e.response?.data is Map ? e.response?.data['error'] as String? : null) ?? 'Upload failed';
-    } catch (_) {
-      return 'Something went wrong. Please try again.';
-    }
   }
 
   Future<bool> reportException(
@@ -825,6 +914,8 @@ class CollectorProvider extends ChangeNotifier {
     SocketService.off('booking:new');
     SocketService.off('booking:taken');
     SocketService.off('booking:completed');
+    SocketService.off('booking:status');
+    SocketService.off('booking:removed');
     _listeningForBookings = false;
     super.dispose();
   }

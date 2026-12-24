@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/design_system/collector_design_system.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../shared/components/refresh_action.dart';
 import '../providers/collector_provider.dart';
 
 class EarningsScreen extends StatefulWidget {
@@ -37,7 +38,10 @@ class _EarningsScreenState extends State<EarningsScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 116),
           children: [
-            Text('Wallet', style: CollectorType.hero),
+            Row(children: [
+              Expanded(child: Text('Wallet', style: CollectorType.hero)),
+              RefreshAction(onRefresh: p.refreshAll, color: CollectorColors.green),
+            ]),
             const SizedBox(height: 8),
             Text(Platform.isIOS ? 'Your earnings, bonuses and pickup history. Payouts are handled by the BinLink team, not in the app.' : 'Withdrawals, bonuses, fuel cost, commission, distance, and transaction history.', style: CollectorType.body.copyWith(color: const Color(0xFFC8D0DA))),
             const SizedBox(height: 20),
@@ -58,7 +62,7 @@ class _EarningsScreenState extends State<EarningsScreen> {
             ),
             const SizedBox(height: 16),
             Row(children: [
-              Expanded(child: _Stat(asset: CollectorAssets.earningsBonus, label: 'Bonus', value: Fmt.currency(p.walletPending))),
+              Expanded(child: _Stat(asset: CollectorAssets.earningsBonus, label: 'On its way', value: Fmt.currency(p.walletPending))),
               const SizedBox(width: 12),
               Expanded(child: _Stat(asset: CollectorAssets.earningsHistory, label: Platform.isIOS ? 'Paid out' : 'Withdrawn', value: Fmt.currency(p.walletWithdrawn))),
             ]),
@@ -91,7 +95,7 @@ class _EarningsScreenState extends State<EarningsScreen> {
 
   void _withdraw(BuildContext context, CollectorProvider p) {
     final phone = TextEditingController();
-    final amount = TextEditingController(text: p.walletAvailable.toStringAsFixed(0));
+    final amount = TextEditingController(text: p.walletAvailable.floor().toString());
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
@@ -124,8 +128,21 @@ class _EarningsScreenState extends State<EarningsScreen> {
             const SizedBox(height: 16),
             CButton(label: 'REQUEST WITHDRAWAL', onPressed: () async {
               final gross = double.tryParse(amount.text) ?? 0;
-              await p.requestPayout(phone.text, gross, 'MTN');
+              final messenger = ScaffoldMessenger.of(context);
+              String? problem;
+              if (phone.text.length != 10) {
+                problem = 'Enter your 10-digit mobile money number.';
+              } else if (gross < 1 || gross > p.walletAvailable) {
+                problem = 'Enter an amount between GHS 1 and ${Fmt.currency(p.walletAvailable)}.';
+              }
+              if (problem == null) {
+                final ok = await p.requestPayout(phone.text, gross);
+                if (!ok) problem = p.error;
+              }
               if (context.mounted) Navigator.maybePop(context);
+              messenger.showSnackBar(SnackBar(
+                content: Text(problem ?? 'Withdrawal requested. You will be notified when it is sent.'),
+              ));
             }),
           ]),
         ),

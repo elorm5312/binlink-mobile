@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/design_system/household_design_system.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../shared/components/refresh_action.dart';
 import '../../../shared/components/skeleton.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../providers/household_provider.dart';
@@ -52,7 +53,10 @@ class _WalletScreenState extends State<WalletScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 116),
           children: [
-            Text('Wallet', style: HouseholdType.hero),
+            Row(children: [
+              Expanded(child: Text('Wallet', style: HouseholdType.hero)),
+              RefreshAction(onRefresh: provider.refreshAll, color: HouseholdColors.primary),
+            ]),
             const SizedBox(height: 8),
             Text('Payments, eco points, rewards, coupons, and transactions.', style: HouseholdType.body.copyWith(color: HouseholdColors.gray)),
             const SizedBox(height: 22),

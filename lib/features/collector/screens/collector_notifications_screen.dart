@@ -6,6 +6,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../shared/components/refresh_action.dart';
 import '../../../core/design_system/collector_design_system.dart';
 import '../../../core/design_system/theme_provider.dart';
 import '../../../core/l10n/strings.dart';
@@ -62,7 +63,10 @@ class _CollectorNotificationsScreenState extends State<CollectorNotificationsScr
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 116),
           children: [
-            Text('Notifications', style: CollectorType.hero),
+            Row(children: [
+              Expanded(child: Text('Notifications', style: CollectorType.hero)),
+              RefreshAction(onRefresh: p.refreshAll, color: CollectorColors.green),
+            ]),
             const SizedBox(height: 8),
             Text('New jobs, truck capacity, fuel, maintenance, reviews, ratings, and payout updates.', style: CollectorType.body.copyWith(color: const Color(0xFFC8D0DA))),
             const SizedBox(height: 16),

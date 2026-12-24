@@ -18,7 +18,6 @@ import 'package:binlink_mobile/core/utils/json_num.dart';
 
 const _kPrices = {'SMALL': 50.0, 'MEDIUM': 60.0, 'LARGE': 70.0};
 const _kBagPrice = 6.0;
-const _kServiceFee = 2.0;
 
 class BookScreen extends StatefulWidget {
   const BookScreen({
@@ -153,7 +152,9 @@ class _BookScreenState extends State<BookScreen> {
 
   double get _base => _kPrices[_binSize] ?? 40.0;
   double get _bagsTotal => _extraBags * _kBagPrice;
-  double get _grossTotal => _base + _bagsTotal + _kServiceFee;
+  // Same sum as the server: (bin + bags) × demand, then the promo.
+  double get _surge => context.read<HouseholdProvider>().surgeMultiplier;
+  double get _grossTotal => (_base + _bagsTotal) * _surge;
   double get _total => (_grossTotal - _promoDiscount).clamp(0, double.infinity).toDouble();
 
   Future<void> _pickBulkyPhoto(ImageSource source) async {
@@ -203,7 +204,19 @@ class _BookScreenState extends State<BookScreen> {
     }
   }
 
+  /// The price can change with demand, so check it again for this address
+  /// before showing the total, and re-check any promo against it.
+  Future<void> _refreshPrice() async {
+    final lat = _lat, lng = _lng;
+    if (lat == null || lng == null) return;
+    await context.read<HouseholdProvider>().loadSurge(lat, lng);
+    if (!mounted) return;
+    setState(() {});
+    if (_promoCode != null) await _applyPromo();
+  }
+
   void _goNext() {
+    if (_step == 3) unawaited(_refreshPrice());
     if (_step < 4) {
       _pageCtrl.nextPage(duration: const Duration(milliseconds: 280), curve: Curves.easeInOut);
       setState(() { _step++; _error = null; });
@@ -478,7 +491,7 @@ class _BookScreenState extends State<BookScreen> {
                   address: _addrCtrl.text,
                   base: _base,
                   bagsTotal: _bagsTotal,
-                  serviceFee: _kServiceFee,
+                  surge: _surge,
                   total: _total,
                   payment: _payment,
                   onPayment: (v) => setState(() => _payment = v),
@@ -1374,7 +1387,7 @@ class _Step5 extends StatelessWidget {
     required this.address,
     required this.base,
     required this.bagsTotal,
-    required this.serviceFee,
+    required this.surge,
     required this.total,
     required this.payment,
     required this.onPayment,
@@ -1395,7 +1408,7 @@ class _Step5 extends StatelessWidget {
   final String address;
   final double base;
   final double bagsTotal;
-  final double serviceFee;
+  final double surge;
   final double total;
   final String payment;
   final ValueChanged<String> onPayment;
@@ -1474,7 +1487,11 @@ class _Step5 extends StatelessWidget {
           child: Column(children: [
             _PriceRow(label: 'Collection fee', amount: base),
             if (extraBags > 0) _PriceRow(label: 'Extra bags ($extraBags)', amount: bagsTotal),
-            _PriceRow(label: 'Service fee', amount: serviceFee),
+            if (surge > 1)
+              _PriceRow(
+                label: 'High demand (×${surge.toStringAsFixed(1)})',
+                amount: (base + bagsTotal) * (surge - 1),
+              ),
             if (promoDiscount > 0)
               _PriceRow(label: 'Promo discount', amount: -promoDiscount),
             Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Divider(height: 1, color: HouseholdColors.border)),

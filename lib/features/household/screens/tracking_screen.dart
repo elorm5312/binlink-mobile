@@ -11,6 +11,7 @@ import '../../../core/design_system/household_design_system.dart';
 import '../../../core/utils/json_num.dart';
 import '../../../core/routing/routing_service.dart';
 import '../../../shared/components/binlink_map.dart';
+import '../../../shared/components/refresh_action.dart';
 import '../../../shared/screens/call_screen.dart';
 import '../../../shared/screens/chat_screen.dart';
 import '../providers/household_provider.dart';
@@ -51,6 +52,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
       final prov = _prov;
       prov.listenToBooking(bookingId);
       prov.loadFavorites();
+      prov.fetchBooking(bookingId);
       _subscribeRealtime(bookingId);
     }
   }
@@ -69,8 +71,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
               value: bookingId,
             ),
             callback: (payload) {
-              final s = payload.newRecord['status'] as String?;
-              if (s != null && mounted) setState(() => _status = s.toUpperCase());
+              if (mounted) _prov.fetchBooking(bookingId);
             },
           )
           .subscribe();
@@ -80,7 +81,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
   @override
   void dispose() {
     _supaChannel?.unsubscribe();
-    _prov.stopListening();
+    _prov.stopListening(_booking['id'] as String?);
     super.dispose();
   }
 
@@ -88,13 +89,10 @@ class _TrackingScreenState extends State<TrackingScreen> {
   Widget build(BuildContext context) {
     final prov = context.watch<HouseholdProvider>();
 
-    // Mirror status from provider (socket updates)
-    final provStatus = (prov.activeBooking?['status'] as String?)?.toUpperCase();
-    if (provStatus != null && provStatus != _status) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() => _status = provStatus);
-      });
-    }
+    // The provider holds the newest copy of this booking (live updates, the
+    // backup check and the refresh button all write to it).
+    _booking = {..._booking, ...?prov.bookingById(_booking['id'] as String?)};
+    _status = (_booking['status'] as String? ?? _status).toUpperCase();
 
     final pickupLat = jsonDouble(_booking['pickupLat']);
     final pickupLng = jsonDouble(_booking['pickupLng']);
@@ -103,12 +101,12 @@ class _TrackingScreenState extends State<TrackingScreen> {
     final collectorLat = prov.collectorLat;
     final collectorLng = prov.collectorLng;
 
-    final collector = (prov.activeBooking?['collector'] as Map<String, dynamic>?) ?? (_booking['collector'] as Map<String, dynamic>?);
+    final collector = _booking['collector'] as Map<String, dynamic>?;
 
     // On arrival, auto-open the enter-price sheet once: the household types the
     // price the collector told them; the collector then approves it.
-    final negStatus = (prov.activeBooking?['negotiatedStatus'] ?? _booking['negotiatedStatus']) as String?;
-    final pricingMode = (prov.activeBooking?['pricingMode'] ?? _booking['pricingMode']) as String?;
+    final negStatus = _booking['negotiatedStatus'] as String?;
+    final pricingMode = _booking['pricingMode'] as String?;
     if (pricingMode == 'NEGOTIATED' && _status == 'ARRIVED' &&
         negStatus != 'PROPOSED' && negStatus != 'CONFIRMED' && !_enterPriceShown) {
       _enterPriceShown = true;
@@ -200,19 +198,11 @@ class _TrackingScreenState extends State<TrackingScreen> {
             child: _TopBar(
               status: _status,
               onBack: () => Navigator.maybePop(context),
-              onRefresh: () {
-                prov.loadBookings();
-                final bookingId = _booking['id'] as String?;
-                if (bookingId != null) {
-                  prov.fetchBooking(bookingId).then((b) {
-                    if (b != null && mounted) {
-                      setState(() {
-                        _booking = b;
-                        _status = (b['status'] as String? ?? 'SEARCHING').toUpperCase();
-                      });
-                    }
-                  });
-                }
+              onRefresh: () async {
+                final ok = await prov.refreshAll();
+                final id = _booking['id'] as String?;
+                if (id != null) await prov.fetchBooking(id);
+                return ok;
               },
             ),
           ),
@@ -231,10 +221,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
             right: 0,
             bottom: 0,
             child: _BottomCard(
-              // Merge live negotiated fields from the provider's active booking.
-              booking: (prov.activeBooking != null && prov.activeBooking!['id'] == _booking['id'])
-                  ? {..._booking, ...prov.activeBooking!}
-                  : _booking,
+              booking: _booking,
               status: _status,
               collector: collector,
               etaMinutes: etaMinutes,
@@ -243,7 +230,6 @@ class _TrackingScreenState extends State<TrackingScreen> {
               onMessage: () => _openChat(collector),
               onFavorite: collector != null ? () => _toggleFavorite(prov, collector) : null,
               isFavorite: collector != null && prov.isFavorite(collector['id'] as String? ?? ''),
-              onTip: () => _showTipSheet(context, prov),
               onCancel: () => _confirmCancel(context, prov),
               onEnterPrice: () => _enterNegotiatedPrice(context, prov),
             ),
@@ -408,27 +394,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
     ));
   }
 
-  Future<void> _showTipSheet(BuildContext ctx, HouseholdProvider prov) async {
-    final bookingId = _booking['id'] as String?;
-    if (bookingId == null) return;
-    await showModalBottomSheet<void>(
-      context: ctx,
-      isScrollControlled: true,
-      backgroundColor: HouseholdColors.card,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (_) => _TipSheet(bookingId: bookingId, prov: prov),
-    );
-  }
-
   void _confirmCancel(BuildContext ctx, HouseholdProvider prov) {
-    // Mirror the backend policy so the user sees the fee before confirming.
-    const committed = ['ACCEPTED', 'ON_THE_WAY', 'EN_ROUTE', 'ARRIVED', 'COLLECTING'];
-    final created = DateTime.tryParse(_booking['createdAt'] as String? ?? '');
-    final outsideGrace = created != null && DateTime.now().difference(created).inSeconds > 120;
-    final feeApplies = committed.contains(_status) && outsideGrace;
-
     showModalBottomSheet<void>(
       context: ctx,
       isScrollControlled: true,
@@ -442,24 +408,6 @@ class _TrackingScreenState extends State<TrackingScreen> {
           Text('Cancel this pickup?', style: HouseholdType.title),
           const SizedBox(height: 8),
           Text('You are limited to 3 cancellations per day.', style: HouseholdType.body.copyWith(color: HouseholdColors.gray)),
-          if (feeApplies) ...[
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: HouseholdColors.warning.withAlpha(28),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: HouseholdColors.warning.withAlpha(110)),
-              ),
-              child: Row(children: [
-                Icon(PhosphorIcons.warning(PhosphorIconsStyle.fill), color: HouseholdColors.warning, size: 20),
-                const SizedBox(width: 10),
-                Expanded(child: Text(
-                  'A GHS 5 cancellation fee applies — your collector is already on the way. It will be charged from your wallet.',
-                  style: HouseholdType.caption.copyWith(color: HouseholdColors.charcoal))),
-              ]),
-            ),
-          ],
           const SizedBox(height: 24),
           HButton(
             label: 'Yes, cancel pickup',
@@ -469,8 +417,15 @@ class _TrackingScreenState extends State<TrackingScreen> {
               final id = _booking['id'] as String?;
               if (id == null) return;
               final nav = Navigator.of(ctx);
-              await prov.cancelBooking(id, reason: 'Cancelled by household');
-              if (mounted) nav.pushNamedAndRemoveUntil('/household', (_) => false);
+              final messenger = ScaffoldMessenger.of(ctx);
+              final ok = await prov.cancelBooking(id, reason: 'Cancelled by household');
+              if (!mounted) return;
+              if (!ok) {
+                messenger.showSnackBar(SnackBar(content: Text(prov.error ?? 'Could not cancel. Try again.')));
+                prov.fetchBooking(id);
+                return;
+              }
+              nav.pushNamedAndRemoveUntil('/household', (_) => false);
             },
           ),
           const SizedBox(height: 10),
@@ -487,7 +442,7 @@ class _TopBar extends StatelessWidget {
   const _TopBar({required this.status, required this.onBack, required this.onRefresh});
   final String status;
   final VoidCallback onBack;
-  final VoidCallback onRefresh;
+  final Future<bool> Function() onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -496,7 +451,7 @@ class _TopBar extends StatelessWidget {
       const SizedBox(width: 10),
       Expanded(
         child: HCard(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          padding: const EdgeInsets.fromLTRB(16, 2, 4, 2),
           radius: 30,
           child: Row(children: [
             _StatusDot(status: status),
@@ -509,10 +464,7 @@ class _TopBar extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            GestureDetector(
-              onTap: onRefresh,
-              child: Icon(PhosphorIcons.arrowClockwise(), color: HouseholdColors.primary, size: 20),
-            ),
+            RefreshAction(onRefresh: onRefresh, color: HouseholdColors.primary),
           ]),
         ),
       ),
@@ -587,7 +539,6 @@ class _BottomCard extends StatelessWidget {
     required this.onMessage,
     required this.onFavorite,
     required this.isFavorite,
-    required this.onTip,
     required this.onCancel,
     required this.onEnterPrice,
     this.distanceKm,
@@ -601,14 +552,11 @@ class _BottomCard extends StatelessWidget {
   final VoidCallback onMessage;
   final VoidCallback? onFavorite;
   final bool isFavorite;
-  final VoidCallback onTip;
   final VoidCallback onCancel;
   final VoidCallback onEnterPrice;
 
   bool get _canCancel => ['SEARCHING', 'ASSIGNED', 'ACCEPTED'].contains(status);
   bool get _isDone    => ['COMPLETED', 'COLLECTED', 'CANCELLED'].contains(status);
-  bool get _canTip    => ['COMPLETED', 'COLLECTED'].contains(status) &&
-      collector != null && booking['tipPaidAt'] == null;
   bool get _awaitingPayment => ['COMPLETED', 'COLLECTED'].contains(status) &&
       booking['paymentStatus'] != 'PAID';
   num get _amountDue =>
@@ -759,12 +707,6 @@ class _BottomCard extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 16),
-
-            // Tip CTA — after a completed pickup
-            if (_canTip) ...[
-              HButton(label: 'Tip your collector', icon: 'rewards', onPressed: onTip),
-              const SizedBox(height: 10),
-            ],
 
             // Actions
             if (_isDone)
@@ -1129,91 +1071,6 @@ class _SosButton extends StatelessWidget {
           Text('SOS', style: HouseholdType.caption.copyWith(color: Colors.white, fontWeight: FontWeight.w800, letterSpacing: 1)),
         ]),
       ),
-    );
-  }
-}
-
-// ── Tip sheet ────────────────────────────────────────────────────────────────
-class _TipSheet extends StatefulWidget {
-  const _TipSheet({required this.bookingId, required this.prov});
-  final String bookingId;
-  final HouseholdProvider prov;
-
-  @override
-  State<_TipSheet> createState() => _TipSheetState();
-}
-
-class _TipSheetState extends State<_TipSheet> {
-  static const _presets = [5.0, 10.0, 20.0, 50.0];
-  double? _selected = 10.0;
-  bool _sending = false;
-  bool _done = false;
-
-  Future<void> _submit() async {
-    final amount = _selected;
-    if (amount == null || _sending) return;
-    setState(() => _sending = true);
-    final err = await widget.prov.tipCollector(widget.bookingId, amount);
-    if (!mounted) return;
-    if (err == null) {
-      setState(() { _sending = false; _done = true; });
-      return;
-    }
-    setState(() => _sending = false);
-    final shortfall = widget.prov.tipShortfall;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(shortfall != null && shortfall > 0
-          ? '$err — top up GHS ${shortfall.toStringAsFixed(2)} in your wallet.'
-          : err),
-    ));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 14, 20, MediaQuery.viewInsetsOf(context).bottom + 24),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: HouseholdColors.border, borderRadius: BorderRadius.circular(2)))),
-        const SizedBox(height: 18),
-        if (_done) ...[
-          Center(child: Icon(PhosphorIcons.checkCircle(PhosphorIconsStyle.fill), size: 56, color: HouseholdColors.ecoGreen)),
-          const SizedBox(height: 12),
-          Center(child: Text('Tip sent — thank you!', style: HouseholdType.section)),
-          const SizedBox(height: 4),
-          Center(child: Text('Your collector receives 100% of the tip.', style: HouseholdType.caption.copyWith(color: HouseholdColors.gray))),
-          const SizedBox(height: 20),
-          HButton(label: 'Done', icon: 'home', onPressed: () => Navigator.pop(context)),
-        ] else ...[
-          Text('Tip your collector', style: HouseholdType.section),
-          const SizedBox(height: 4),
-          Text('Paid from your wallet. Collectors keep 100% of tips.', style: HouseholdType.caption.copyWith(color: HouseholdColors.gray)),
-          const SizedBox(height: 18),
-          Wrap(spacing: 10, runSpacing: 10, children: _presets.map((p) {
-            final sel = _selected == p;
-            return GestureDetector(
-              onTap: () => setState(() => _selected = p),
-              child: Container(
-                width: 72,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: sel ? HouseholdColors.primary.withAlpha(22) : HouseholdColors.sand,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: sel ? HouseholdColors.primary : Colors.transparent, width: 1.5),
-                ),
-                child: Text('GHS ${p.toStringAsFixed(0)}', style: HouseholdType.number.copyWith(
-                  color: sel ? HouseholdColors.primary : HouseholdColors.charcoal, fontWeight: FontWeight.w700)),
-              ),
-            );
-          }).toList()),
-          const SizedBox(height: 22),
-          HButton(
-            label: _sending ? 'Sending…' : 'Send GHS ${_selected?.toStringAsFixed(0) ?? '0'} tip',
-            icon: 'rewards',
-            onPressed: _sending ? null : _submit,
-          ),
-        ],
-      ]),
     );
   }
 }
