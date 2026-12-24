@@ -48,7 +48,9 @@ class _SlideToConfirmState extends State<SlideToConfirm> {
 
       Future<void> settle() async {
         if (_loading) return;
-        if (progress >= 0.9) {
+        // From _dx, not from the last frame: a quick swipe can end before the
+        // screen has redrawn, and used to snap back.
+        if (_dx / travel >= 0.9) {
           setState(() { _loading = true; _dx = travel; });
           HapticFeedback.mediumImpact();
           bool ok = false;
