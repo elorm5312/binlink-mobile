@@ -270,21 +270,13 @@ class _ActivePickupScreenState extends State<ActivePickupScreen> {
           child: CPanel(child: Row(children: [
             IconButton(onPressed: () => Navigator.maybePop(context), icon: CIcon('route', color: CollectorColors.white)),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(_status.replaceAll('_', ' '), style: CollectorType.title),
+              Text(_status.replaceAll('_', ' '), maxLines: 1, overflow: TextOverflow.ellipsis, style: CollectorType.title),
               Text(widget.booking['pickupAddress'] as String? ?? 'Active pickup route', maxLines: 1, overflow: TextOverflow.ellipsis, style: CollectorType.caption),
             ])),
             RefreshAction(onRefresh: _refresh, color: CollectorColors.white, size: 22),
             IconButton(
               onPressed: _launchNavigation,
               icon: Icon(PhosphorIcons.navigationArrow(), color: CollectorColors.white),
-            ),
-            IconButton(
-              onPressed: _callCustomer,
-              icon: Icon(PhosphorIcons.phoneCall(), color: CollectorColors.green),
-            ),
-            IconButton(
-              onPressed: _openChat,
-              icon: Icon(PhosphorIcons.chatCircleDots(), color: CollectorColors.white),
             ),
           ])),
         ),
@@ -293,8 +285,13 @@ class _ActivePickupScreenState extends State<ActivePickupScreen> {
           right: 16,
           bottom: 24,
           child: CPanel(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              SvgPicture.asset(_assetForStatus(_status), height: 120),
+            // Scrolls on short screens instead of covering the bar at the top.
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height - MediaQuery.paddingOf(context).top - 190,
+              ),
+              child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+              SvgPicture.asset(_assetForStatus(_status), height: _isNegotiated ? 72 : 120),
               const SizedBox(height: 10),
               Text(_etaText, style: CollectorType.hero),
               Text('Navigation, proof capture, and completion', style: CollectorType.caption),
@@ -464,7 +461,8 @@ class _ActivePickupScreenState extends State<ActivePickupScreen> {
               const SizedBox(height: 10),
               CButton(label: 'REPORT ISSUE', icon: 'help', secondary: true, loading: _reportingException, onPressed: () => _reportException(provider)),
               ],
-            ]),
+            ])),
+            ),
           ),
         ),
       ]),
